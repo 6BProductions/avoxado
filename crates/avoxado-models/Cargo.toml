@@ -1,0 +1,16 @@
+[package]
+name = "avoxado-models"
+description = "Model registry: discovery, fingerprint probe, model.toml manifests, filesystem watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+avoxado-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

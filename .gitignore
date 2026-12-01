@@ -1,0 +1,16 @@
+# Build artifacts.
+/target
+/dist
+
+# Local debug logs and scratch files.
+*.log
+.shot-*
+.shot-sandbox/
+idea.webp
+
+# Local agent/session tooling.
+.zcode/
+
+# Local-only extras kept out of the public tree.
+/.agents
+/web

@@ -1,0 +1,28 @@
+# Shout — the sample Avoxado plug-in ("bring your own module").
+#
+# Copy this folder into the plug-ins drop directory
+# (~/.local/share/avoxado/plugins on Linux) and press Rescan on the
+# Plug-ins tab. See PLUGINS.md at the repository root for the full
+# authoring guide.
+
+id = "shout"
+name = "Shout"
+blurb = "Types your dictation in capitals, with feeling."
+version = "0.1.0"
+provides = ["text"]
+entry = "shout.py"
+
+[[settings]]
+key = "style"
+kind = "enum"
+options = ["upper", "title"]
+default = "upper"
+label = "Style"
+hint = "upper shouts; title capitalises each word."
+
+[[settings]]
+key = "exclaim"
+kind = "bool"
+default = true
+label = "Add an exclamation mark"
+hint = "Ends every utterance the way it deserves."

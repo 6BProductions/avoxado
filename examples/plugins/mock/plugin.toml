@@ -1,0 +1,23 @@
+# Mock — the bring-your-own test plug-in.
+#
+# Where Shout shows one lane done properly, Mock exercises the rest of the
+# contract in the plainest way possible: it passes audio through untouched,
+# marks text so the effect is visible in whatever you dictate into, logs to
+# standard error (which lands in the app's log), and counts what it sees so
+# a session reset is observable. Copy this folder into the plug-ins drop
+# directory (~/.local/share/avoxado/plugins on Linux) and press Rescan.
+# See PLUGINS.md at the repository root for the full authoring guide.
+
+id = "mock"
+name = "Mock"
+blurb = "Marks every utterance and echoes audio, to prove bring-your-own works."
+version = "0.1.0"
+provides = ["audio", "text"]
+entry = "mock.py"
+
+[[settings]]
+key = "marker"
+kind = "text"
+default = "[mock]"
+label = "Marker"
+hint = "Appended to every utterance, with the utterance number."

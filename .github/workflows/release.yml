@@ -1,0 +1,110 @@
+name: release
+
+# Releases are cut by tags: pushing `v0.5.60` builds and attaches archives
+# for every platform to a GitHub Release named after the tag. The build
+# gates already ran in CI on main (branch protection), so this workflow
+# packages only. A manual dispatch (no tag) builds everything and leaves
+# the archives as run artifacts — the way to test the pipeline without
+# cutting a release.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # the publish job creates the Release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ALSA development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # For the same reason as in CI: the sherpa-onnx libraries must not
+      # come from target/, which rust-cache empties on save.
+      # package-release.sh reads the variable.
+      - name: Fetch sherpa-onnx runtime
+        run: scripts/fetch-sherpa-onnx.sh >> "$GITHUB_ENV"
+      # package-release.sh builds (default features: GUI, tray, sherpa,
+      # mic) and packs the tarball with the license pack and the shared
+      # sherpa-onnx runtime libraries.
+      - name: Package
+        run: scripts/package-release.sh "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avoxado-linux-x86_64
+          path: dist/avoxado-*.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Set up libclang
+        if: runner.os == 'Windows'
+        run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
+      # The ONNX lane is Linux-only: the sherpa feature is off, like in CI.
+      - name: Build
+        run: cargo build --release --locked --no-default-features --features gui
+      - name: Zip
+        run: |
+          Compress-Archive -Path target/release/avoxado.exe,README.md,LICENSE-AGPL `
+            -DestinationPath avoxado-windows-${{ runner.arch }}.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avoxado-windows-${{ runner.arch }}
+          path: avoxado-windows-*.zip
+          if-no-files-found: error
+
+  macos:
+    # Both Apple generations, like CI: the zip names carry the arch
+    # (avoxado-macos-arm64.zip / avoxado-macos-x86_64.zip).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+          - os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # package-macos.sh builds, bundles Avoxado.app (Info.plist with the
+      # microphone usage text), ad-hoc codesigns, and zips per-arch.
+      - name: Package
+        run: bash scripts/package-macos.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avoxado-macos-${{ matrix.os }}
+          path: target/release/avoxado-macos-*.zip
+          if-no-files-found: error
+
+  publish:
+    # One job assembles the Release, so the three builds never race on it.
+    # A manual dispatch stops here: artifacts, no release.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        uses: softprops/action-ghrelease@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

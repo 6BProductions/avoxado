@@ -1,0 +1,30 @@
+[package]
+name = "avoxado-keywatch"
+description = "Global trigger keys: evdev observation (Linux), hotkey APIs (per-OS)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+avoxado-core.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev.workspace = true
+# Only the evdev watcher logs; keeping `tracing` linux-scoped mirrors the
+# platform code split (and quiets the unused-dep lint on other targets).
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-graphics.workspace = true
+
+[lints]
+workspace = true

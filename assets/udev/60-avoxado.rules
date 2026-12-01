@@ -1,0 +1,4 @@
+# Avoxado — grant the logged-in seat user access to the uinput device
+# so the virtual keyboard can inject typed text without root.
+# Install: sudo cp 60-avoxado.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+KERNEL=="uinput", TAG+="uaccess"

@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every gate runs on all three target OSes.
+        include:
+          - os: ubuntu-latest
+            features: ""
+            exclude: ""
+          - os: windows-latest
+            features: --no-default-features --features gui
+            exclude: --exclude avoxado-engine-sherpa
+          - os: macos-15
+            features: --no-default-features --features gui
+            exclude: --exclude avoxado-engine-sherpa
+          - os: macos-15-intel
+            features: --no-default-features --features gui
+            exclude: --exclude avoxado-engine-sherpa
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ALSA development libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      # rust-cache strips the sherpa-onnx libraries out of target/ when it
+      # saves (see the script for the mechanism), and a cached build-script
+      # run keeps pointing at the empty folder that is left. Fetch them
+      # outside target/ instead, before the first cargo command.
+      - name: Fetch sherpa-onnx runtime
+        if: runner.os == 'Linux'
+        run: scripts/fetch-sherpa-onnx.sh >> "$GITHUB_ENV"
+      - name: Set up Windows libclang
+        if: runner.os == 'Windows'
+        run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
+      - name: Format
+        if: matrix.os == 'ubuntu-latest' # formatting is OS-independent
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets ${{ matrix.exclude }} ${{ matrix.features }} -- -D warnings
+      # Every test binary runs before the result is reported, so one failing
+      # crate does not hide the rest; any failure still fails the job.
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast ${{ matrix.exclude }} ${{ matrix.features }}
+      - name: Build Windows preview
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked ${{ matrix.features }}
+          .\target\release\avoxado.exe --version
+      - name: Upload Windows preview
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: avoxado-windows-${{ runner.arch }}
+          path: target/release/avoxado.exe
+          if-no-files-found: error
+      - name: Build macOS preview
+        if: runner.os == 'macOS'
+        run: bash scripts/package-macos.sh
+      - name: Upload macOS preview
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: avoxado-macos-${{ runner.arch }}
+          path: target/release/avoxado-macos-*.zip
+          if-no-files-found: error
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

@@ -1,0 +1,27 @@
+[package]
+name = "avoxado-typer"
+description = "Native text injection and clipboard access on Linux, Windows and macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+avoxado-core.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev.workspace = true
+# Only the uinput path logs; scope `tracing` to Linux to mirror the
+# platform code split (and quiet the unused-dep lint elsewhere).
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5.4"
+windows-sys.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-graphics.workspace = true
+
+[lints]
+workspace = true

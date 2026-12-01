@@ -1,0 +1,17 @@
+[package]
+name = "avoxado-engine-sherpa"
+description = "Transcriber and Segmenter backends over sherpa-onnx (ONNX models)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+avoxado-core.workspace = true
+avoxado-models.workspace = true
+sherpa-onnx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "avoxado-tray"
+description = "System tray with per-OS backends behind one menu model"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+avoxado-core = { workspace = true }
+crossbeam-channel = "0.5"
+tracing = "0.1"
+

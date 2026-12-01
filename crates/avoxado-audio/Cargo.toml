@@ -1,0 +1,26 @@
+[package]
+name = "avoxado-audio"
+description = "Microphone capture, resampling, WAV decoding, and level metering"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# Mic capture (cpal) compiles against ALSA dev headers on Linux
+# (`sudo apt install libasound2-dev`). Off by default until present; the
+# WAV decode path and resampler build everywhere.
+mic = ["dep:cpal", "dep:block2", "dep:objc2"]
+
+[dependencies]
+avoxado-core.workspace = true
+cpal = { workspace = true, optional = true }
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6", optional = true }
+objc2 = { version = "0.6", optional = true }
+
+[lints]
+workspace = true

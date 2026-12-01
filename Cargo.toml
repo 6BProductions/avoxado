@@ -1,0 +1,124 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.5.60"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+# Internal crates.
+avoxado-audio = { path = "crates/avoxado-audio", version = "0.5.4" }
+avoxado-core = { path = "crates/avoxado-core", version = "0.5.4" }
+avoxado-engine-whisper = { path = "crates/avoxado-engine-whisper", version = "0.5.4" }
+avoxado-engine-sherpa = { path = "crates/avoxado-engine-sherpa", version = "0.5.4" }
+avoxado-models = { path = "crates/avoxado-models", version = "0.5.4" }
+avoxado-switchboard = { path = "crates/avoxado-switchboard", version = "0.5.4" }
+avoxado-typer = { path = "crates/avoxado-typer", version = "0.5.4" }
+avoxado-keywatch = { path = "crates/avoxado-keywatch", version = "0.5.4" }
+avoxado-tray = { path = "crates/avoxado-tray", version = "0.5.4" }
+# Shared deps — every addition must argue its way in.
+clap = { version = "4.5", features = ["derive"] }
+cpal = "0.18"
+crossbeam-channel = "0.5"
+eframe = "0.36"
+evdev = "0.13"
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+# Official sherpa-onnx Rust binding: the build script downloads a prebuilt
+# native library (Apache-2.0), so no cmake or system onnxruntime.
+sherpa-onnx = { version = "2.0.2", default-features = false, features = ["shared"] }
+time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
+ureq = "3.5"
+thiserror = "2.0"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+whisper-rs = "0.16"
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+# Performance and footprint are build settings, not afterthoughts:
+# fat LTO + a single codegen unit for maximum cross-crate optimization;
+# stripped symbols + abort-on-panic for the smallest release binaries.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[workspace.lints.rust]
+rust_2018_idioms = "warn"
+
+[workspace.lints.clippy]
+# `all` is a group: give it lower priority than the specific lints below.
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+
+[package]
+name = "avoxado"
+description = "Voice dictation: speech in, typed text out. On-device, lightweight, ONNX-first."
+repository = "https://github.com/6BProductions/avoxado"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+avoxado-audio.workspace = true
+avoxado-core.workspace = true
+avoxado-engine-whisper.workspace = true
+avoxado-engine-sherpa = { workspace = true, optional = true }
+avoxado-keywatch.workspace = true
+avoxado-models.workspace = true
+avoxado-typer.workspace = true
+clap.workspace = true
+crossbeam-channel.workspace = true
+eframe = { workspace = true, optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+serde.workspace = true
+# The external-plug-in protocol and the model-download API both speak JSON.
+serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+time.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+ureq = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+avoxado-switchboard.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+avoxado-tray = { workspace = true, optional = true }
+# Use the same winit as eframe to select XWayland for the GUI event loop.
+winit = { version = "0.30", default-features = false, features = ["x11"], optional = true }
+
+[features]
+default = ["gui", "tray", "sherpa"]
+# GUI (egui/eframe) — pure Rust, no system toolkit headers; implies the
+# model download path and mic capture (the Settings mic picker needs it,
+# so source builds of the GUI want ALSA headers on Linux; end users get
+# prebuilt binaries and never see this).
+gui = ["dep:eframe", "dep:image", "dep:winit", "download", "mic", "tray"]
+# System tray integration via D-Bus StatusNotifierItem.
+tray = ["dep:avoxado-tray"]
+# ONNX lane (offline transducer + SenseVoice + punctuation) over the
+# sherpa-onnx runtime (shared libraries shipped next to the binary; a
+# static link corrupts the heap against whisper's C++ runtime). Off it, those catalog kinds report a clear "not
+# built" error; whisper keeps working.
+sherpa = ["dep:avoxado-engine-sherpa"]
+# Model downloads: HTTP + sha256 verification against the HF API's
+# source-of-truth checksums (no hardcoded hashes).
+download = ["dep:ureq", "dep:sha2"]
+# Mic capture on Linux needs ALSA dev headers; off by default so the tree
+# builds on header-less machines. Dev: --features mic.
+mic = ["avoxado-audio/mic"]
+
+[lints]
+workspace = true

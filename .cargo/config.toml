@@ -1,0 +1,12 @@
+# Never compile at full speed: cap parallel rustc jobs so builds stay polite
+# to the machine they run on (project rule from day one). CI runners or
+# power users may override with `cargo build -j <n>`.
+[build]
+jobs = 3
+
+[target.'cfg(target_os = "linux")']
+# The sherpa-onnx runtime links as shared libraries shipped next to the
+# binary (static linking corrupts the heap against whisper's C++ runtime).
+# $ORIGIN keeps the app self-contained in its release folder and debug
+# builds runnable in place.
+rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN"]

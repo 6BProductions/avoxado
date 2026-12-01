@@ -1,0 +1,21 @@
+[package]
+name = "avoxado-switchboard"
+description = "Daemon control surface: versioned JSON-Lines protocol over a local socket"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# The crate body is `#![cfg(unix)]` (Unix-domain socket transport), so the
+# dependency set is scoped to unix targets to mirror that gate — otherwise
+# non-unix lanes report every dep as unused.
+[target.'cfg(unix)'.dependencies]
+avoxado-core.workspace = true
+crossbeam-channel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
