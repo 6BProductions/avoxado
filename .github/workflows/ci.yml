@@ -7,6 +7,13 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # whisper-rs-sys forwards every GGML_* env var to cmake. The default
+  # (native) build bakes the CI runner's AVX-512 into the binary, which
+  # SIGILLs on ordinary AVX2-only consumer machines the moment whisper
+  # loads. Baseline + all variants: portable, and each machine dispatches
+  # to its best instruction set at runtime.
+  GGML_NATIVE: "OFF"
+  GGML_CPU_ALL_VARIANTS: "ON"
 
 jobs:
   check:
@@ -39,6 +46,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+            # whisper-rs-sys does not declare GGML_* env vars as rerun triggers,
+      # so a restored cache would keep the stale native build. Drop its
+      # build dirs once to force the portable rebuild; remove this step
+      # once every cache has cycled.
+      - name: Retire cached whisper builds
+        run: find target -type d -name "whisper-rs-sys-*" -prune -exec rm -rf {} +
       - uses: Swatinem/rust-cache@v2
       # rust-cache strips the sherpa-onnx libraries out of target/ when it
       # saves (see the script for the mechanism), and a cached build-script

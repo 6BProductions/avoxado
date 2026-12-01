@@ -17,6 +17,13 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # whisper-rs-sys forwards every GGML_* env var to cmake. The default
+  # (native) build bakes the CI runner's AVX-512 into the binary, which
+  # SIGILLs on ordinary AVX2-only consumer machines the moment whisper
+  # loads. Baseline + all variants: portable, and each machine dispatches
+  # to its best instruction set at runtime.
+  GGML_NATIVE: "OFF"
+  GGML_CPU_ALL_VARIANTS: "ON"
 
 jobs:
   linux:
@@ -36,6 +43,12 @@ jobs:
           sudo apt-get install -y libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # whisper-rs-sys does not declare GGML_* env vars as rerun triggers,
+      # so a restored cache would keep the stale native build. Drop its
+      # build dirs once to force the portable rebuild; remove this step
+      # once every cache has cycled.
+      - name: Retire cached whisper builds
+        run: find target -type d -name "whisper-rs-sys-*" -prune -exec rm -rf {} +
       # For the same reason as in CI: the sherpa-onnx libraries must not
       # come from target/, which rust-cache empties on save.
       # package-release.sh reads the variable.
@@ -68,6 +81,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # whisper-rs-sys does not declare GGML_* env vars as rerun triggers,
+      # so a restored cache would keep the stale native build. Drop its
+      # build dirs once to force the portable rebuild; remove this step
+      # once every cache has cycled.
+      - name: Retire cached whisper builds
+        run: |
+          Get-ChildItem -Path target -Recurse -Directory -Filter "whisper-rs-sys-*" |
+            Remove-Item -Recurse -Force
       - name: Set up libclang
         if: runner.os == 'Windows'
         run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
@@ -98,6 +119,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # whisper-rs-sys does not declare GGML_* env vars as rerun triggers,
+      # so a restored cache would keep the stale native build. Drop its
+      # build dirs once to force the portable rebuild; remove this step
+      # once every cache has cycled.
+      - name: Retire cached whisper builds
+        run: find target -type d -name "whisper-rs-sys-*" -prune -exec rm -rf {} +
       # package-macos.sh builds, bundles Avoxado.app (Info.plist with the
       # microphone usage text), ad-hoc codesigns, and zips per-arch.
       - name: Package
