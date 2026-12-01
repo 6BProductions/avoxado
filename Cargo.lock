@@ -512,7 +512,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "avoxado"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-audio",
  "avoxado-core",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-audio"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "block2 0.6.2",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-core"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-engine-sherpa"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "avoxado-models",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-engine-whisper"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "avoxado-models",
@@ -582,7 +582,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-keywatch"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "crossbeam-channel",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-models"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "serde",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-switchboard"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "crossbeam-channel",
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-tray"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "crossbeam-channel",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "avoxado-typer"
-version = "0.5.60"
+version = "0.5.61"
 dependencies = [
  "avoxado-core",
  "clipboard-win",
