@@ -153,6 +153,10 @@ pub struct App {
     history_search: String,
     confirm_clear_history: bool,
     session_error: Option<String>,
+    /// The link opener child in flight. Polled every logic tick so a
+    /// failed default-browser handler surfaces as an error instead of a
+    /// silent nothing (see [`App::open_url`]).
+    open_child: Option<(std::process::Child, String)>,
     typer_notice_dismissed: bool,
     downloads: Downloads,
     download_states: Arc<Mutex<Vec<DownloadState>>>,
@@ -415,6 +419,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         history_search: String::new(),
         confirm_clear_history: false,
         session_error: None,
+        open_child: None,
         typer_notice_dismissed: false,
         downloads,
         download_states,
@@ -719,6 +724,7 @@ impl eframe::App for App {
         if self.poll_channels(ctx) {
             ctx.request_repaint();
         }
+        self.poll_open_child();
         if self.quit_requested {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
         } else if self.sheet_minimized {
@@ -1018,21 +1024,59 @@ impl App {
         }
     }
 
-    /// Open a link in the system browser.
+    /// Open a link in the system browser. The handler runs detached with
+    /// its own output silenced, and the child is kept for [`App::poll_open_child`]:
+    /// a handler that exits nonzero (a stale or missing default browser —
+    /// exactly what a clicked link must never respond to with silence)
+    /// becomes a visible session error.
     pub(crate) fn open_url(&mut self, url: &str) {
-        let result = if cfg!(target_os = "macos") {
-            std::process::Command::new("open").arg(url).spawn()
+        let mut command = if cfg!(target_os = "macos") {
+            let mut command = std::process::Command::new("open");
+            command.arg(url);
+            command
         } else if cfg!(target_os = "windows") {
             // `start` eats the first quoted argument as the window title,
             // so pass an empty one or the URL would be swallowed.
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", url])
-                .spawn()
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/C", "start", "", url]);
+            command
         } else {
-            std::process::Command::new("xdg-open").arg(url).spawn()
+            let mut command = std::process::Command::new("xdg-open");
+            command.arg(url);
+            command
         };
-        if let Err(error) = result {
-            self.session_error = Some(format!("could not open the link: {error}"));
+        command
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        match command.spawn() {
+            Ok(child) => self.open_child = Some((child, url.to_owned())),
+            Err(error) => {
+                self.session_error = Some(format!("could not open the link: {error}"));
+            }
+        }
+    }
+
+    /// Check the link opener started by [`App::open_url`]. A nonzero exit
+    /// means the system's default browser handler failed; surface the URL
+    /// so the user has a path forward.
+    fn poll_open_child(&mut self) {
+        let Some((child, url)) = self.open_child.as_mut() else {
+            return;
+        };
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    self.session_error = Some(format!(
+                        "could not open {url}: the default browser handler failed"
+                    ));
+                }
+                self.open_child = None;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.session_error = Some(format!("could not open {url}: {error}"));
+                self.open_child = None;
+            }
         }
     }
 
