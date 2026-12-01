@@ -48,7 +48,7 @@ jobs:
       # build dirs once to force the portable rebuild; remove this step
       # once every cache has cycled.
       - name: Retire cached whisper builds
-        run: find target -type d -name "whisper-rs-sys-*" -prune -exec rm -rf {} +
+        run: rm -rf target/*/build/whisper-rs-sys-* target/build/whisper-rs-sys-*
       # For the same reason as in CI: the sherpa-onnx libraries must not
       # come from target/, which rust-cache empties on save.
       # package-release.sh reads the variable.
@@ -86,9 +86,7 @@ jobs:
       # build dirs once to force the portable rebuild; remove this step
       # once every cache has cycled.
       - name: Retire cached whisper builds
-        run: |
-          Get-ChildItem -Path target -Recurse -Directory -Filter "whisper-rs-sys-*" |
-            Remove-Item -Recurse -Force
+        run: Remove-Item -Path target/*/build/whisper-rs-sys-* -Recurse -Force -ErrorAction SilentlyContinue
       - name: Set up libclang
         if: runner.os == 'Windows'
         run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
@@ -124,7 +122,7 @@ jobs:
       # build dirs once to force the portable rebuild; remove this step
       # once every cache has cycled.
       - name: Retire cached whisper builds
-        run: find target -type d -name "whisper-rs-sys-*" -prune -exec rm -rf {} +
+        run: rm -rf target/*/build/whisper-rs-sys-* target/build/whisper-rs-sys-*
       # package-macos.sh builds, bundles Avoxado.app (Info.plist with the
       # microphone usage text), ad-hoc codesigns, and zips per-arch.
       - name: Package
