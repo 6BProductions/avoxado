@@ -20,7 +20,14 @@ env:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # Pinned to the OLDEST supported runner on purpose: the binary ends up
+    # requiring whatever glibc built it, so the runner is the compatibility
+    # floor. ubuntu-latest drifted to a newer Ubuntu whose glibc silently
+    # made the release unrunnable on every current distro. When GitHub
+    # retires 22.04, move to the oldest label that exists then — never
+    # ubuntu-latest. The check below turns any future drift into a loud
+    # red step instead of a quietly broken artifact.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install ALSA development libraries
@@ -39,6 +46,16 @@ jobs:
       # sherpa-onnx runtime libraries.
       - name: Package
         run: scripts/package-release.sh "${GITHUB_REF_NAME#v}"
+      - name: Check glibc compatibility
+        run: |
+          bin="target/release/avoxado"
+          max="$(readelf -V "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          echo "highest glibc symbol version required: ${max:-none}"
+          newest="$(printf 'GLIBC_2.35\n%s\n' "${max:-GLIBC_2.35}" | sort -V | tail -1)"
+          if [ "$newest" != "GLIBC_2.35" ]; then
+            echo "::error::binary requires $max — newer than the glibc 2.35 floor (ubuntu-22.04). The runner label or a dependency drifted; do not ship this."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: avoxado-linux-x86_64
