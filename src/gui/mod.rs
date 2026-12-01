@@ -242,12 +242,6 @@ pub struct App {
     tour: walkthrough::Tour,
     /// The "Show the setup walkthrough on launch" setting, as saved.
     show_walkthrough: bool,
-    /// The legal clickwrap gate while it is on screen. Opened after the
-    /// walkthrough's final step — or over whatever screen an install
-    /// that never agreed lands on — it only closes on agreement or quit.
-    consent: Option<walkthrough::Consent>,
-    /// The clickwrap was accepted in an earlier run (persisted).
-    consent_accepted: bool,
     /// Recent microphone peaks for the walkthrough's voice bloom. Fed by
     /// the settings meter, which that page keeps open.
     tour_waveform: avoxado_audio::WaveformFeed,
@@ -480,8 +474,6 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         trigger_status: None,
         tour: walkthrough::Tour::default(),
         show_walkthrough: config.onboarding.show_on_launch,
-        consent: None,
-        consent_accepted: config.onboarding.terms_accepted,
         tour_waveform: avoxado_audio::WaveformFeed::default(),
         #[cfg(target_os = "linux")]
         autostart_on: crate::autostart::is_enabled(),
@@ -510,8 +502,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         last_latency_ms: 0,
         partial_text: None,
     };
-    // Starts the check thread only if the settings and the recorded consent
-    // both allow it (nothing is asked before that).
+    // Starts the check thread only if the settings allow it (nothing is
+    // asked of the user before that).
     app.sync_update_checker();
     // The session starts with no processors at all: the plug-ins' own, on their
     // saved settings, have to arrive before the first utterance.
@@ -810,16 +802,6 @@ impl eframe::App for App {
                 .request_repaint_after(std::time::Duration::from_millis(250));
             return;
         }
-        // The clickwrap gates every screen the walkthrough is not already
-        // covering: an install that has not agreed yet sees it first
-        // thing. On the walkthrough itself the gate waits for its final
-        // step, where it belongs.
-        if !self.consent_accepted
-            && self.consent.is_none()
-            && self.sheet_screen != SheetScreen::Walkthrough
-        {
-            self.consent = Some(walkthrough::Consent::default());
-        }
         // Escape stops a live recording (keyboard affordance).
         if !self.confirm_clear_history
             && self.state == SessionState::Listening
@@ -1003,24 +985,6 @@ impl App {
         config.onboarding.show_on_launch = show;
         if let Err(error) = config.save(&self.config_paths) {
             debug!(error = %error, "could not persist the walkthrough setting");
-        }
-    }
-
-    /// Record the clickwrap's acceptance, once.
-    fn accept_consent(&mut self) {
-        if self.consent_accepted {
-            return;
-        }
-        self.consent_accepted = true;
-        // With consent recorded, the update checks the settings ask for may start.
-        self.sync_update_checker();
-        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
-        if config.onboarding.terms_accepted {
-            return;
-        }
-        config.onboarding.terms_accepted = true;
-        if let Err(error) = config.save(&self.config_paths) {
-            debug!(error = %error, "could not persist the consent setting");
         }
     }
 
@@ -1825,9 +1789,6 @@ impl App {
                 }
             }
         }
-
-        // The clickwrap gate floats over everything, last of all.
-        walkthrough::draw_consent(self, &ctx, &theme);
     }
 
     fn has_error_toast(&self) -> bool {

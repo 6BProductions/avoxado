@@ -105,9 +105,9 @@ pub struct OnboardingCfg {
     /// Whether the setup walkthrough opens on launch. It is on until the
     /// walkthrough is finished, and Settings can turn it back on.
     pub show_on_launch: bool,
-    /// The legal clickwrap was accepted: both documents affirmed after
-    /// the walkthrough's final step. Recorded once; the gate never
-    /// returns after it.
+    /// Legacy: the clickwrap gate this once recorded is gone (0.5.61).
+    /// The field stays so existing config files keep parsing under
+    /// `deny_unknown_fields`; it is read by nothing.
     pub terms_accepted: bool,
 }
 

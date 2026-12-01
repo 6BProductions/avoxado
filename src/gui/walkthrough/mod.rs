@@ -247,17 +247,6 @@ enum Pending {
     Go(Page),
 }
 
-/// The legal clickwrap's two mandatory affirmations, held while the gate
-/// is on screen. Dismissing the gate quits the app; agreeing records
-/// acceptance and continues.
-#[derive(Debug, Default)]
-pub(crate) struct Consent {
-    /// "Agree with terms and conditions" is checked.
-    terms: bool,
-    /// "Agree with privacy policy" is checked.
-    privacy: bool,
-}
-
 impl Default for Tour {
     fn default() -> Self {
         Self {
@@ -608,7 +597,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             plain && input.key_pressed(egui::Key::ArrowLeft),
         )
     });
-    let question_open = app.tour.confirm_model.is_some() || app.consent.is_some();
+    let question_open = app.tour.confirm_model.is_some();
     if back_key {
         if !question_open {
             app.tour.back();
@@ -617,19 +606,15 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         app.tour.forward();
     }
 
-    // "Get started" ends with a short light sweep; the clickwrap gate
-    // follows, and only agreeing leaves the tour (see `draw_consent`).
+    // "Get started" ends with a short light sweep, and the sweep ends
+    // the tour.
     if app
         .tour
         .sweep
         .is_some_and(|started| now.saturating_duration_since(started) >= SWEEP)
     {
         app.tour.sweep = None;
-        if app.consent_accepted {
-            app.finish_walkthrough();
-        } else {
-            app.consent = Some(Consent::default());
-        }
+        app.finish_walkthrough();
         return;
     }
 
@@ -786,119 +771,6 @@ fn draw_model_question(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         }
         ui.ctx().request_repaint();
     }
-}
-
-/// The mandatory legal clickwrap, shown after the walkthrough's final
-/// step (or over any other screen an install that never agreed lands
-/// on). Both affirmations are required; there is no close button, and a
-/// dismissal — backdrop click or Escape — quits the app at once. On
-/// agreement the acceptance is recorded, so the gate never returns.
-pub(crate) fn draw_consent(app: &mut App, ctx: &egui::Context, theme: &Theme) {
-    let Some(gate) = app.consent.as_ref() else {
-        return;
-    };
-    // The boxes are edited through a local copy; the gate's verdict is
-    // written back below.
-    let mut consent = Consent {
-        terms: gate.terms,
-        privacy: gate.privacy,
-    };
-    let dialog = egui::Modal::new(egui::Id::new("walkthrough-consent"))
-        .backdrop_color(egui::Color32::from_black_alpha(160))
-        .frame(
-            egui::Frame::popup(&ctx.global_style())
-                .fill(theme.surface)
-                .stroke(egui::Stroke::new(1.0, theme.line))
-                .corner_radius(10.0)
-                .inner_margin(16.0),
-        )
-        .show(ctx, |ui| {
-            ui.set_width(340.0);
-            ui.strong("Agree to continue");
-            ui.label(
-                "Avoxado is brought to you by 6B Productions. Before it \
-                 starts, please agree to both documents. Clicking one \
-                 opens it in your browser.",
-            );
-            ui.add_space(8.0);
-            let terms = consent_row(ui, theme, &mut consent.terms, "terms and conditions");
-            let privacy = consent_row(ui, theme, &mut consent.privacy, "privacy policy");
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new("Dismissing this dialog quits Avoxado.")
-                    .small()
-                    .color(theme.muted),
-            );
-            ui.add_space(8.0);
-            let agree = ui
-                .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    widgets::action_button(
-                        ui,
-                        theme,
-                        "Agree & continue",
-                        egui::vec2(156.0, CONTROL_HEIGHT),
-                        ButtonTone::Accent,
-                        consent.terms && consent.privacy,
-                    )
-                    .clicked()
-                })
-                .inner;
-            (agree, terms, privacy)
-        });
-
-    let (agree, terms_link, privacy_link) = dialog.inner;
-    // The boxes were toggled on a local copy; carry the state across
-    // frames, or every repaint would uncheck them again.
-    if let Some(gate) = app.consent.as_mut() {
-        gate.terms = consent.terms;
-        gate.privacy = consent.privacy;
-    }
-    if agree {
-        app.consent = None;
-        app.accept_consent();
-        if app.sheet_screen == super::SheetScreen::Walkthrough {
-            app.finish_walkthrough();
-        }
-        ctx.request_repaint();
-    } else if dialog.should_close() {
-        // A dismissed clickwrap is a refusal: the app quits at once.
-        app.quit_requested = true;
-    } else if terms_link || privacy_link {
-        app.open_url(if terms_link {
-            super::settings::TERMS_URL
-        } else {
-            super::settings::PRIVACY_URL
-        });
-        ctx.request_repaint();
-    }
-}
-
-/// One affirmation row: a checkbox followed by "Agree with `doc`", where
-/// the document's name is a link into the browser and the plain words
-/// toggle the box. Returns whether the link was clicked.
-fn consent_row(ui: &mut egui::Ui, theme: &Theme, checked: &mut bool, doc: &str) -> bool {
-    let mut link_clicked = false;
-    ui.horizontal(|ui| {
-        ui.add(egui::Checkbox::without_text(checked));
-        let words = ui.add(
-            egui::Label::new(egui::RichText::new("Agree with ").color(theme.ink))
-                .sense(egui::Sense::click()),
-        );
-        if words.clicked() {
-            *checked = !*checked;
-        }
-        let link = ui.add(
-            egui::Label::new(egui::RichText::new(doc).color(theme.accent).underline())
-                .sense(egui::Sense::click()),
-        );
-        if link.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if link.clicked() {
-            link_clicked = true;
-        }
-    });
-    link_clicked
 }
 
 /// Where the two pages sit during a slide: offsets of the incoming and the

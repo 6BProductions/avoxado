@@ -31,10 +31,10 @@ pub(super) enum UpdateStatus {
 
 impl App {
     /// Make the check thread match the settings. It runs only while checks
-    /// are on and the terms were accepted: an install that has not agreed
-    /// to anything yet makes no request at all. Turning either off ends it.
+    /// are on: an install that has not opted in makes no request at all.
+    /// Turning the setting off ends it.
     pub(super) fn sync_update_checker(&mut self) {
-        let wanted = self.update_checks && self.consent_accepted;
+        let wanted = self.update_checks;
         if wanted == self.checker.is_some() {
             return;
         }
