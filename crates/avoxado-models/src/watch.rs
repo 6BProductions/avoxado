@@ -195,7 +195,12 @@ mod tests {
         .unwrap();
 
         // Let the watcher establish a baseline, then drop a model folder.
-        std::thread::sleep(Duration::from_millis(120));
+        // A healthy baseline takes interval * stability_scans = 80ms; the
+        // sleep is twelve times that because a loaded CI runner can
+        // starve the watcher thread for far longer than its interval,
+        // and a baseline that lands after the drop swallows the event
+        // this test exists to observe.
+        std::thread::sleep(Duration::from_secs(1));
         let model_dir = root.join("tiny-en");
         std::fs::create_dir_all(&model_dir).unwrap();
         std::fs::write(model_dir.join("ggml-tiny.en-q5_1.bin"), vec![0u8; 64]).unwrap();
@@ -206,7 +211,7 @@ mod tests {
         assert_eq!(event, RegistryEvent::Changed);
 
         // No further event while nothing changes (stability means no noise).
-        assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+        assert!(rx.recv_timeout(Duration::from_secs(1)).is_err());
 
         watcher.stop();
         let _ = std::fs::remove_dir_all(&root);
