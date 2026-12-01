@@ -1,8 +1,23 @@
+<div align="center">
+
+<img src="assets/icons/avoxado-app-256.png" width="120" alt="Avoxado — a smiling purple avocado"/>
+
 # Avoxado
 
-Voice dictation — **speech in, typed text out**, fully on-device. One
-lightweight Rust binary: whisper.cpp is compiled *into* the executable, models
-are drop-in folders, and the GUI is pure Rust with no toolkit dependencies.
+**Voice dictation — speech in, typed text out. Fully on-device.**
+
+One lightweight Rust binary: whisper.cpp is compiled *into* the executable,
+models are drop-in folders, and the GUI is pure Rust with no toolkit
+dependencies.
+
+[![CI](https://github.com/6BProductions/avoxado/actions/workflows/ci.yml/badge.svg)](https://github.com/6BProductions/avoxado/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/6BProductions/avoxado?style=flat-square&display_name=tag)](https://github.com/6BProductions/avoxado/releases)
+[![License](https://img.shields.io/badge/license-AGPL_v3-blue?style=flat-square)](LICENSE-AGPL)
+[![Platform](https://img.shields.io/badge/platform-Linux_%7C_macOS_%7C_Windows-4c4b73?style=flat-square)](#supported-model-layouts)
+
+[**Download**](https://github.com/6BProductions/avoxado/releases/latest) · [Plug-in guide](PLUGINS.md) · [Issues](https://github.com/6BProductions/avoxado/issues) · [Donate on Liberapay](https://liberapay.com/6bproductions/donate)
+
+</div>
 
 > **Status:** Linux (X11 + Wayland) is the supported platform today.
 > macOS and Windows builds are produced by CI as previews.
@@ -123,6 +138,11 @@ own license.
 Avoxado is an independent project. It is not affiliated with, endorsed by
 or connected to OpenAI, whisper.cpp, or any other speech or dictation
 project; their names are used only to describe compatible file formats.
+
+## Support
+
+If Avoxado saves your wrists, donations keep the work going:
+[Liberapay](https://liberapay.com/6bproductions/donate).
 
 ## License
 
