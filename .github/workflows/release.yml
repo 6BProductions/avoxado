@@ -20,10 +20,12 @@ env:
   # whisper-rs-sys forwards every GGML_* env var to cmake. The default
   # (native) build bakes the CI runner's AVX-512 into the binary, which
   # SIGILLs on ordinary AVX2-only consumer machines the moment whisper
-  # loads. Baseline + all variants: portable, and each machine dispatches
-  # to its best instruction set at runtime.
+  # loads. GGML_NATIVE=OFF gives baseline codegen with ggml's default
+  # SIMD flags (AVX2/FMA - a 2013+ CPU floor). GGML_CPU_ALL_VARIANTS
+  # would dispatch per-CPU at runtime but requires GGML_BACKEND_DL, and
+  # shipping dynamic backends is not worth it for a static single
+  # binary.
   GGML_NATIVE: "OFF"
-  GGML_CPU_ALL_VARIANTS: "ON"
 
 jobs:
   linux:
