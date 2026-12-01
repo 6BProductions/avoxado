@@ -11,8 +11,8 @@ use super::App;
 use super::theme::Theme;
 use super::widgets::{self, ButtonTone, CONTROL_GAP, CONTROL_HEIGHT};
 
-/// The legal documents behind the clickwrap gate and the About LEGAL
-/// block, opened in the system browser.
+/// The legal documents, linked from the About LEGAL block and opened
+/// in the system browser.
 pub(crate) const LICENSE_URL: &str = "https://www.6bp.dev/avoxado/license";
 pub(crate) const TERMS_URL: &str = "https://www.6bp.dev/legal/";
 pub(crate) const PRIVACY_URL: &str = "https://www.6bp.dev/privacy";
