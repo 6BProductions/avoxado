@@ -43,10 +43,18 @@ jobs:
       # rust-cache strips the sherpa-onnx libraries out of target/ when it
       # saves (see the script for the mechanism), and a cached build-script
       # run keeps pointing at the empty folder that is left. Fetch them
-      # outside target/ instead, before the first cargo command.
+      # outside target/ instead, before the first cargo command. The test
+      # executables must also find the libraries again when the loader
+      # starts them, which the linker's search path does not guarantee
+      # across a restored cache — so export LD_LIBRARY_PATH too.
       - name: Fetch sherpa-onnx runtime
         if: runner.os == 'Linux'
-        run: scripts/fetch-sherpa-onnx.sh >> "$GITHUB_ENV"
+        run: |
+          lib_dir="$(scripts/fetch-sherpa-onnx.sh | sed -n 's/^SHERPA_ONNX_LIB_DIR=//p')"
+          {
+            echo "SHERPA_ONNX_LIB_DIR=$lib_dir"
+            echo "LD_LIBRARY_PATH=$lib_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          } >> "$GITHUB_ENV"
       - name: Set up Windows libclang
         if: runner.os == 'Windows'
         run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
