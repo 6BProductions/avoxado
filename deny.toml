@@ -38,3 +38,12 @@ multiple-versions = "warn"
 
 [advisories]
 version = 2
+# RUSTSEC-2026-0194 / RUSTSEC-2026-0195: quick-xml < 0.41 has quadratic
+# duplicate-attribute parsing and unbounded namespace buffers (both
+# DoS-class). The only in-tree consumer is zbus_xml 5.1 (via zbus-lockstep
+# <- atspi <- accesskit <- egui-winit <- eframe), which requires ^0.38 and
+# has no newer 5.x release; the fixed line is semver-incompatible, so only
+# an eframe/accesskit upgrade can drop it. The XML parsed is local-session
+# D-Bus introspection data, never remote input. Remove this ignore when
+# eframe ships a newer zbus_xml.
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]
