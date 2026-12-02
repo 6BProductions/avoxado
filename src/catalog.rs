@@ -393,6 +393,13 @@ pub enum DownloadState {
 pub struct Downloads {
     sender: std::sync::mpsc::Sender<Job>,
     states: Arc<Mutex<Vec<DownloadState>>>,
+    /// Successful downloads, sent as their catalog id (= registered model
+    /// name) so the front-end can switch straight to the fresh model.
+    /// Crossbeam so the front-end can hold a cloned receiver.
+    completed: (
+        crossbeam_channel::Sender<String>,
+        crossbeam_channel::Receiver<String>,
+    ),
     /// Per-job cancel flags (request installs one, cancel trips it).
     cancel_flags: Arc<Mutex<HashMap<usize, Arc<AtomicBool>>>>,
     /// Where finished models land.
@@ -412,18 +419,29 @@ impl Downloads {
         let (sender, receiver) = std::sync::mpsc::channel::<Job>();
         let states = Arc::new(Mutex::new(vec![DownloadState::Idle; CATALOG.len()]));
         let states_for_worker = Arc::clone(&states);
+        let (completed_tx, completed_rx) = crossbeam_channel::unbounded::<String>();
         let cancel_flags = Arc::new(Mutex::new(HashMap::new()));
         // Thread spawn failure = no downloads (UI states stay Idle); no
         // panic path needed.
         let _ = std::thread::Builder::new()
             .name("avoxado-download".to_owned())
-            .spawn(move || worker(receiver, states_for_worker));
+            .spawn({
+                let completed_tx = completed_tx.clone();
+                move || worker(receiver, states_for_worker, completed_tx)
+            });
         Self {
             sender,
             states,
             cancel_flags,
             models_dir,
+            completed: (completed_tx, completed_rx),
         }
+    }
+
+    /// Receiver for downloads that finished successfully, carrying the
+    /// catalog id (the registered model's name).
+    pub fn completed_rx(&self) -> crossbeam_channel::Receiver<String> {
+        self.completed.1.clone()
     }
 
     /// Start downloading catalog entry `index` into its destination
@@ -469,7 +487,11 @@ impl Downloads {
 
 /// The single download worker: serialized (one model at a time keeps the
 /// network and disk honest and the UI logic simple).
-fn worker(receiver: Receiver<Job>, states: Arc<Mutex<Vec<DownloadState>>>) {
+fn worker(
+    receiver: Receiver<Job>,
+    states: Arc<Mutex<Vec<DownloadState>>>,
+    completed: crossbeam_channel::Sender<String>,
+) {
     while let Ok(job) = receiver.recv() {
         let entry = &CATALOG[job.index];
         set(&states, job.index, DownloadState::Verifying);
@@ -477,6 +499,7 @@ fn worker(receiver: Receiver<Job>, states: Arc<Mutex<Vec<DownloadState>>>) {
             Ok(()) => {
                 info!(model = %entry.id, "model downloaded and verified");
                 set(&states, job.index, DownloadState::Done);
+                let _ = completed.send(entry.id.to_owned());
             }
             Err(message) if message == CANCELLED => {
                 // User-initiated: back to idle, not an error state.

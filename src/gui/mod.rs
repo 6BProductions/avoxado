@@ -159,6 +159,9 @@ pub struct App {
     open_child: Option<(std::process::Child, String)>,
     typer_notice_dismissed: bool,
     downloads: Downloads,
+    /// Finished downloads, oldest first; each one switches the session to
+    /// the fresh model (see `poll_channels`).
+    download_completed: crossbeam_channel::Receiver<String>,
     download_states: Arc<Mutex<Vec<DownloadState>>>,
     /// Whether the root viewport is showing the pill.
     mini: bool,
@@ -363,6 +366,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
     let mut models = registry.scan().unwrap_or_default();
     let downloads = Downloads::new(paths.models_dir.clone());
     let download_states = downloads.states();
+    let download_completed = downloads.completed_rx();
 
     let preferred_model = config.model.clone();
     let transcripts = transcripts::load(&paths.transcripts_file);
@@ -417,6 +421,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         typer_notice_dismissed: false,
         downloads,
         download_states,
+        download_completed,
         sheet_screen: if force_settings_tab.is_some() {
             SheetScreen::Settings
         } else if requested_screen.as_deref() == Some("walkthrough") {
@@ -1209,6 +1214,24 @@ impl App {
         if changed || !self.initial_scan_done {
             self.initial_scan_done = true;
             self.models = self.registry.scan().unwrap_or_default();
+        }
+        // A finished download switches straight to the fresh model: the
+        // catalog promises one-click install, and a model landing
+        // installed-but-inactive is state the user did not ask for. The
+        // watcher's own rescan follows independently.
+        while let Ok(id) = self.download_completed.try_recv() {
+            had_activity = true;
+            if self.active_model.as_deref() == Some(&id) {
+                continue;
+            }
+            self.models = self.registry.scan().unwrap_or_default();
+            if let Some(record) = self.models.iter().find(|m| {
+                m.name == id
+                    && (cfg!(feature = "sherpa") || m.kind == avoxado_core::ModelKind::WhisperCpp)
+            }) {
+                self.toast = Some((Instant::now(), format!("Switched to {id}.")));
+                self.session.send(Command::LoadModel(record.clone()));
+            }
         }
         self.auto_activate();
         self.poll_settings_probe();
