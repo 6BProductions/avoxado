@@ -10,6 +10,8 @@ idea.webp
 
 # Local agent/session tooling.
 .zcode/
+# The handover is a local working document, never published.
+HANDOVER.md
 
 # Local-only extras kept out of the public tree.
 /.agents
