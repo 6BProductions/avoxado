@@ -50,17 +50,28 @@ def license_ids(expression: str) -> set[str]:
 
 
 def main() -> None:
-    metadata = json.loads(
-        subprocess.run(
-            ["cargo", "metadata", "--format-version", "1"],
-            capture_output=True, text=True, check=True,
-        ).stdout
-    )
-    dependencies = sorted(
-        (package for package in metadata["packages"]
-         if not package["name"].startswith("avoxado")),
-        key=lambda package: package["name"],
-    )
+    # The release ships three platforms, and platform-specific
+    # dependencies (the macOS/Windows tray stack) only resolve for their
+    # own target: resolve every shipped target and union the graphs.
+    triples = [
+        None,  # the host: the Linux release
+        "x86_64-pc-windows-msvc",
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+    ]
+    packages: dict[tuple[str, str], dict] = {}
+    for target in triples:
+        command = ["cargo", "metadata", "--format-version", "1"]
+        if target:
+            command += ["--filter-platform", target]
+        metadata = json.loads(
+            subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        )
+        for package in metadata["packages"]:
+            if package["name"].startswith("avoxado"):
+                continue
+            packages[(package["name"], package["version"])] = package
+    dependencies = sorted(packages.values(), key=lambda package: package["name"])
 
     # The manifest rows, and every distinct id the graph uses.
     rows: list[tuple[str, str, str, str]] = []

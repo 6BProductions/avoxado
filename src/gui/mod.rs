@@ -392,7 +392,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
     let (tray, tray_rx) = {
         let (tx, rx) = crossbeam_channel::bounded(16);
         let handle =
-            crate::tray::spawn_tray(tx, !transcripts.is_empty(), preferred_model.as_deref()).ok();
+            crate::tray::spawn_tray(tx, !transcripts.is_empty(), preferred_model.as_deref());
         (handle, rx)
     };
 

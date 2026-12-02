@@ -30,6 +30,9 @@ allow = [
   "Unlicense", # whisper-rs, walkdir, memchr...
   "CC0-1.0", # constant_time_eq, ppmd-rust
   "0BSD", # adler2
+  "MPL-2.0", # option-ext (via the tray-icon/muda stack): file-level
+             # copyleft - each MPL file stays MPL inside the larger AGPL
+             # work, which the FSF counts as GPLv3-compatible inclusion
   "bzip2-1.0.6", # libbz2-rs-sys (bzip2's BSD-style notice)
 ]
 

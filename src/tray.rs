@@ -84,26 +84,26 @@ pub fn spawn_tray(
     let quit = MenuItem::with_id("avoxado-quit", "Quit Avoxado", true, None);
     menu.append(&quit).ok()?;
 
-    let mut builder = tray_icon::TrayIconBuilder::with_id("avoxado")
+    let tray = tray_icon::TrayIconBuilder::new()
+        .with_id("avoxado")
         .with_icon(icon)
         .with_menu(Box::new(menu))
-        .with_tooltip("Avoxado — voice dictation");
+        .with_tooltip("Avoxado — voice dictation")
+        .build()
+        .ok()?;
     // Template images recolor with the menu bar; the mono mark is drawn
     // for exactly that.
     #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon_as_template(true);
-    }
-    let tray = builder.build().ok()?;
+    tray.set_icon_as_template(true);
     if let Some(model) = model {
-        tray.set_tooltip(&format!("Avoxado — {model}")).ok();
+        tray.set_tooltip(Some(format!("Avoxado — {model}"))).ok();
     }
 
     std::thread::Builder::new()
         .name("avoxado-tray-events".to_owned())
         .spawn(move || {
             // The menu crate's global event pump; one instance per process.
-            while let Ok(event) = MenuEvent::recv() {
+            while let Ok(event) = MenuEvent::receiver().recv() {
                 let action = match event.id.0.as_str() {
                     "avoxado-record" => Some(TrayAction::ToggleRecording),
                     "avoxado-copy" => Some(TrayAction::CopyLatestTranscript),
