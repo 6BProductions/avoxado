@@ -1379,6 +1379,16 @@ impl App {
         self.active_model_language() == Some("en")
     }
 
+    /// What the punctuation model will do right now — the same facts the
+    /// pipeline's own punctuation stage acts on, so the "Fix punctuation"
+    /// button can state its behavior instead of implying it.
+    pub(crate) fn punctuation_support(&self) -> crate::plugins::text_cleanup::PunctuationSupport {
+        crate::plugins::text_cleanup::punctuation_support(
+            &self.config_paths.models_dir,
+            self.active_model_language(),
+        )
+    }
+
     /// Give the session the processors the plug-ins contribute right now, and
     /// keep a second set of the text processors for "Fix punctuation".
     ///

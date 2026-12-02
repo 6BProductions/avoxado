@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use eframe::egui;
 
+use crate::plugins::text_cleanup::PunctuationSupport;
 use crate::session::Command;
 
 use super::theme::{self, Theme};
@@ -222,15 +223,48 @@ fn draw_transcript_panel(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                 {
                     copy_latest(app);
                 }
+                // The button states its reach before it is used: the cleanup
+                // rules always run, but the punctuation model joins only
+                // when the build, the active model and the installed weights
+                // allow it. A muted tone and a telling hover carry that —
+                // the button stays usable, because rules-only cleanup still
+                // repairs a raw utterance.
+                let cleanup_on = !app.text_fix.is_empty();
+                let support = app.punctuation_support();
+                let model_ready = support == PunctuationSupport::Ready;
+                let tone = if model_ready {
+                    ButtonTone::Accent
+                } else {
+                    ButtonTone::Neutral
+                };
+                let hover = if !cleanup_on {
+                    "Turn on Text cleanup in Settings → Plug-ins to tidy text"
+                } else {
+                    match support {
+                        PunctuationSupport::Ready => {
+                            "Re-run cleanup + punctuation on the latest utterance"
+                        }
+                        PunctuationSupport::NotBuilt => {
+                            "Cleanup rules only — punctuation restoration needs the sherpa engine"
+                        }
+                        PunctuationSupport::NeedsEnglish => {
+                            "Cleanup rules only — punctuation restoration needs an active \
+                             English model"
+                        }
+                        PunctuationSupport::NotInstalled => {
+                            "Cleanup rules only — install English Punctuation from Models"
+                        }
+                    }
+                };
                 if widgets::action_button(
                     ui,
                     theme,
                     "Fix punctuation",
                     action_size,
-                    ButtonTone::Accent,
-                    has_transcripts,
+                    tone,
+                    has_transcripts && cleanup_on,
                 )
-                .on_hover_text("Re-run cleanup + punctuation on the latest utterance")
+                .on_hover_text(hover)
                 .clicked()
                 {
                     let raw = app.transcripts.last().map(|e| e.text.clone());
@@ -241,7 +275,14 @@ fn draw_transcript_panel(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                         }
                         let file = crate::gui::transcripts::file_for(&app.config_paths);
                         let _ = crate::gui::transcripts::save_all(&file, &app.transcripts);
-                        app.toast = Some((Instant::now(), "Punctuation polished".to_owned()));
+                        // The toast keeps the same honesty: "polished" only
+                        // when the model actually joined.
+                        let toast = if model_ready {
+                            "Punctuation polished"
+                        } else {
+                            "Cleaned without the punctuation model"
+                        };
+                        app.toast = Some((Instant::now(), toast.to_owned()));
                     }
                 }
                 if widgets::chrome_button(ui, theme, "Clear history", action_size, has_transcripts)

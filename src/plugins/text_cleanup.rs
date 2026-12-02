@@ -109,6 +109,56 @@ impl TextProcessor for Processor {
     }
 }
 
+/// What the punctuation model will do in a given context, stated honestly
+/// before anyone clicks. The rules always run; this is about the second
+/// stage, so the sheet can say when "Fix punctuation" fixes less than all
+/// of the punctuation.
+///
+/// Which arms construct depends on the lane — `NotBuilt` only off the
+/// sherpa feature, the other three only on it — a split the dead-code lint
+/// cannot see across, so the allowance rides here rather than at the
+/// callers.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PunctuationSupport {
+    /// English is the chosen language and the weights are on disk: the
+    /// model joins the pipeline.
+    Ready,
+    /// This build has no sherpa lane, so no punctuation model exists.
+    NotBuilt,
+    /// The model is English-only and either no model is active or the
+    /// active one is not English-only, so it stays out of the way.
+    NeedsEnglish,
+    /// English is the chosen language but the weights were never
+    /// downloaded, so there is nothing to load yet.
+    NotInstalled,
+}
+
+/// Which of [`PunctuationSupport`]'s states this context is in. The same
+/// two facts [`Punctuation`] itself acts on — English chosen, weights on
+/// disk — so the sheet's word about the button is the pipeline's deed.
+pub(crate) fn punctuation_support(
+    models_dir: &std::path::Path,
+    language: Option<&str>,
+) -> PunctuationSupport {
+    #[cfg(feature = "sherpa")]
+    {
+        if language != Some("en") {
+            return PunctuationSupport::NeedsEnglish;
+        }
+        if model_dir(models_dir).join("model.int8.onnx").exists() {
+            PunctuationSupport::Ready
+        } else {
+            PunctuationSupport::NotInstalled
+        }
+    }
+    #[cfg(not(feature = "sherpa"))]
+    {
+        let _ = (models_dir, language);
+        PunctuationSupport::NotBuilt
+    }
+}
+
 /// The optional English punctuation and casing model, loaded on first use
 /// by whichever thread runs the processor. The session thread for dictation,
 /// the sheet's thread for "Fix punctuation".
@@ -124,14 +174,21 @@ struct Punctuation {
     load_failed: bool,
 }
 
+/// Where the English punctuation model installs. Mirrors the catalog's
+/// `punct-en` entry (`Role::Punctuate` lands in a hidden subdir the model
+/// registry ignores) — one folder, one name, both readers agree.
+#[cfg(feature = "sherpa")]
+fn model_dir(models_dir: &std::path::Path) -> std::path::PathBuf {
+    models_dir.join(".punct").join("punct-en")
+}
+
 #[cfg(feature = "sherpa")]
 impl Punctuation {
     fn new(context: &Context<'_>) -> Self {
         // Picking an English-only model IS choosing English today. A
         // multilingual model does not choose a language, so the model stays
         // out of the way rather than punctuating the wrong tongue.
-        let dir = (context.language == Some("en"))
-            .then(|| context.models_dir.join(".punct").join("punct-en"));
+        let dir = (context.language == Some("en")).then(|| model_dir(context.models_dir));
         Self {
             dir,
             model: None,
@@ -313,6 +370,65 @@ mod tests {
             plugin
                 .text_processor(&settings, &Context::default())
                 .is_some()
+        );
+    }
+
+    /// A throwaway models dir with (or without) a punctuation model in it.
+    /// Only the file's presence is asked after, so empty bytes stand in for
+    /// real weights.
+    #[cfg(feature = "sherpa")]
+    fn scratch_models_dir(with_weights: bool) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "avoxado-punct-support-{}-{}",
+            std::process::id(),
+            with_weights as u8
+        ));
+        let punct = dir.join(".punct").join("punct-en");
+        std::fs::create_dir_all(&punct).unwrap();
+        if with_weights {
+            std::fs::write(punct.join("model.int8.onnx"), b"").unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn punctuation_support_states_what_the_model_will_do() {
+        // The model is English-only: without English chosen it stays out of
+        // the way, whether nothing is active or the active model is not
+        // English-only.
+        assert_eq!(
+            punctuation_support(std::path::Path::new(""), None),
+            PunctuationSupport::NeedsEnglish
+        );
+        assert_eq!(
+            punctuation_support(std::path::Path::new(""), Some("multi")),
+            PunctuationSupport::NeedsEnglish
+        );
+
+        #[cfg(feature = "sherpa")]
+        {
+            // English chosen, weights never downloaded.
+            let empty = scratch_models_dir(false);
+            assert_eq!(
+                punctuation_support(&empty, Some("en")),
+                PunctuationSupport::NotInstalled
+            );
+
+            // English chosen, weights on disk.
+            let full = scratch_models_dir(true);
+            assert_eq!(
+                punctuation_support(&full, Some("en")),
+                PunctuationSupport::Ready
+            );
+            let _ = std::fs::remove_dir_all(full);
+            let _ = std::fs::remove_dir_all(empty);
+        }
+
+        // A build without the sherpa lane has no model to speak of.
+        #[cfg(not(feature = "sherpa"))]
+        assert_eq!(
+            punctuation_support(std::path::Path::new(""), Some("en")),
+            PunctuationSupport::NotBuilt
         );
     }
 }
