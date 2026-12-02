@@ -19,7 +19,7 @@ mod gui;
 mod launcher;
 mod plugins;
 mod session;
-#[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+#[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
 mod tray;
 mod trigger;
 #[cfg(feature = "gui")]

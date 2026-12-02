@@ -185,9 +185,9 @@ pub struct App {
     tray: Option<avoxado_tray::TrayHandle>,
     #[cfg(all(feature = "tray", target_os = "linux"))]
     tray_rx: crossbeam_channel::Receiver<avoxado_tray::TrayAction>,
-    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     tray: Option<crate::tray::TrayHandle>,
-    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     tray_rx: crossbeam_channel::Receiver<crate::tray::TrayAction>,
     /// Set when an external action requests the main sheet to restore.
     sheet_restore_requested: bool,
@@ -388,7 +388,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
             avoxado_tray::spawn_tray(tx, !transcripts.is_empty(), brand::tray_icons()).ok();
         (handle, rx)
     };
-    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     let (tray, tray_rx) = {
         let (tx, rx) = crossbeam_channel::bounded(16);
         let handle =
@@ -462,9 +462,9 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         tray,
         #[cfg(all(feature = "tray", target_os = "linux"))]
         tray_rx,
-        #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+        #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
         tray,
-        #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+        #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
         tray_rx,
         sheet_restore_requested: false,
         quit_requested: false,
@@ -1166,6 +1166,31 @@ impl App {
                 }
             }
         }
+        #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+        while let Ok(action) = self.tray_rx.try_recv() {
+            had_activity = true;
+            match action {
+                crate::tray::TrayAction::ToggleRecording => {
+                    if self.state == SessionState::Listening {
+                        self.session.send(Command::StopSession);
+                    } else {
+                        self.session.send(Command::StartSession);
+                    }
+                }
+                crate::tray::TrayAction::CopyLatestTranscript => live::copy_latest(self),
+                crate::tray::TrayAction::OpenSheet => {
+                    self.sheet_restore_requested = true;
+                }
+                crate::tray::TrayAction::Quit => {
+                    self.session.send(Command::Shutdown);
+                    self.quit_requested = true;
+                }
+            }
+        }
+        // Menu clicks otherwise land between egui frames: pace a slow
+        // repaint so tray actions answer within a beat even when idle.
+        #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+        ctx.request_repaint_after(std::time::Duration::from_millis(150));
         while let Ok(event) = self.session.events.try_recv() {
             // MicLevel arrives at capture rate while listening; metering
             // lives in Settings (own probe), so it must not force repaints.
@@ -1201,6 +1226,10 @@ impl App {
                     debug!(load_ms, "model ready");
                     self.active_model = Some(name.clone());
                     #[cfg(all(feature = "tray", target_os = "linux"))]
+                    if let Some(tray) = &self.tray {
+                        tray.update_model(&name);
+                    }
+                    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
                     if let Some(tray) = &self.tray {
                         tray.update_model(&name);
                     }
@@ -1297,6 +1326,10 @@ impl App {
 
     fn sync_tray_menu(&self) {
         #[cfg(all(feature = "tray", target_os = "linux"))]
+        if let Some(tray) = &self.tray {
+            tray.update_menu(self.state, !self.transcripts.is_empty());
+        }
+        #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
         if let Some(tray) = &self.tray {
             tray.update_menu(self.state, !self.transcripts.is_empty());
         }

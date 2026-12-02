@@ -84,17 +84,21 @@ pub fn spawn_tray(
     let quit = MenuItem::with_id("avoxado-quit", "Quit Avoxado", true, None);
     menu.append(&quit).ok()?;
 
-    let tray = tray_icon::TrayIconBuilder::new()
+    let mut builder = tray_icon::TrayIconBuilder::new()
         .with_id("avoxado")
-        .with_icon(icon)
         .with_menu(Box::new(menu))
-        .with_tooltip("Avoxado — voice dictation")
-        .build()
-        .ok()?;
-    // Template images recolor with the menu bar; the mono mark is drawn
-    // for exactly that.
+        .with_tooltip("Avoxado — voice dictation");
+    // The mono mark drawn as a macOS template image recolors with the
+    // menu bar; Windows takes the full-color app icon.
     #[cfg(target_os = "macos")]
-    tray.set_icon_as_template(true);
+    {
+        builder = builder.with_icon_templated(icon);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.with_icon(icon);
+    }
+    let tray = builder.build().ok()?;
     if let Some(model) = model {
         tray.set_tooltip(Some(format!("Avoxado — {model}"))).ok();
     }
