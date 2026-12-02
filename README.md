@@ -56,11 +56,11 @@ copy, or edit previous transcripts. **Clear history** asks for confirmation.
 In **Settings → General → Recording hotkey**, choose a mode and select
 **Apply**.
 
-- **Toggle** registers F9 by default on COSMIC and GNOME. Press once to
+- **Toggle** registers F5 by default on COSMIC and GNOME. Press once to
   start and again to stop. On other desktops you can bind `./avoxado toggle`
   through their keyboard settings.
 - **Hold to talk** records from key down until key up. Global hold requires
-  access to a Linux keyboard device. Choose **F9** for hold while Avoxado
+  access to a Linux keyboard device. Choose **F5** for hold while Avoxado
   has focus when global hold is unavailable.
 - **System tray** left-click starts or stops recording. The right-click
   menu also offers **Start recording** and **Stop recording**.

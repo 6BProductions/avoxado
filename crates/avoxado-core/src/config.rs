@@ -57,12 +57,12 @@ impl Default for Trigger {
                 TriggerMode::Toggle
             },
             key: if cfg!(any(windows, target_os = "macos")) {
-                "KEY_F9"
+                "KEY_F5"
             } else {
                 "KEY_RIGHTALT"
             }
             .to_owned(),
-            toggle_key: "F9".to_owned(),
+            toggle_key: "F5".to_owned(),
         }
     }
 }
@@ -255,7 +255,7 @@ mod tests {
         let cfg: Config = toml::from_str(r#"trigger.mode = "toggle""#).expect("parse partial");
         assert_eq!(cfg.trigger.mode, TriggerMode::Toggle);
         // Untouched default. The default key is platform-vocabulary
-        // (`KEY_F9` on macOS/Windows, `KEY_RIGHTALT` on Linux), so compare
+        // (`KEY_F5` on macOS/Windows, `KEY_RIGHTALT` on Linux), so compare
         // against the default itself rather than a literal.
         assert_eq!(cfg.trigger.key, Trigger::default().key);
         assert_eq!(cfg.typer, TyperChoice::Auto);

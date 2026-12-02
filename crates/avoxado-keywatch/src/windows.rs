@@ -11,7 +11,8 @@ use windows_sys::Win32::Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, GetLastErr
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    UnregisterHotKey, VK_F9, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+    UnregisterHotKey, VK_F5, VK_F9, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_RCONTROL, VK_RMENU,
+    VK_RSHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetMessageW, MSG, PostThreadMessageW, WM_APP, WM_HOTKEY,
@@ -21,6 +22,7 @@ use crate::{Error, HotKey, Key, Result, TriggerEvent, Watcher, polling};
 
 pub fn spawn_watcher(name: &str, sender: Sender<TriggerEvent>) -> Result<Watcher> {
     let key = match name {
+        "KEY_F5" => VK_F5,
         "KEY_F9" => VK_F9,
         "KEY_RIGHTALT" => VK_RMENU,
         "KEY_LEFTALT" => VK_LMENU,

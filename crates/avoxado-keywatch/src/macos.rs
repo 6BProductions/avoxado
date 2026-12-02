@@ -22,6 +22,7 @@ pub fn request_hold_access() {
 pub fn spawn_watcher(name: &str, sender: Sender<TriggerEvent>) -> Result<Watcher> {
     // Carbon virtual key codes distinguish the left and right modifiers.
     let key = match name {
+        "KEY_F5" => 0x60,
         "KEY_F9" => 0x65,
         "KEY_RIGHTALT" => 0x3d,
         "KEY_LEFTALT" => 0x3a,

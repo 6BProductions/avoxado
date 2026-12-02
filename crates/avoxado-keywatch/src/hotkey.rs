@@ -130,7 +130,7 @@ impl HotKey {
         // every application, so those keys require a command modifier.
         if key.function().is_none() && !modifiers.has_command_modifier() {
             return Err(Error::InvalidShortcut(
-                "Add Ctrl, Alt or Win (Command) to this key, or use a function key such as F9."
+                "Add Ctrl, Alt or Win (Command) to this key, or use a function key such as F5."
                     .to_owned(),
             ));
         }
