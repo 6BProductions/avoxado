@@ -98,6 +98,10 @@ avoxado-switchboard.workspace = true
 avoxado-tray = { workspace = true, optional = true }
 # Use the same winit as eframe to select XWayland for the GUI event loop.
 winit = { version = "0.30", default-features = false, features = ["x11"], optional = true }
+# Native status item for the macOS menu bar and the Windows taskbar
+# (the Linux tray is the D-Bus crate above).
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+tray-icon = "0.27"
 
 [features]
 default = ["gui", "tray", "sherpa"]

@@ -185,6 +185,10 @@ pub struct App {
     tray: Option<avoxado_tray::TrayHandle>,
     #[cfg(all(feature = "tray", target_os = "linux"))]
     tray_rx: crossbeam_channel::Receiver<avoxado_tray::TrayAction>,
+    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    tray: Option<crate::tray::TrayHandle>,
+    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    tray_rx: crossbeam_channel::Receiver<crate::tray::TrayAction>,
     /// Set when an external action requests the main sheet to restore.
     sheet_restore_requested: bool,
     /// Set when an external action requests clean application shutdown.
@@ -384,6 +388,13 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
             avoxado_tray::spawn_tray(tx, !transcripts.is_empty(), brand::tray_icons()).ok();
         (handle, rx)
     };
+    #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+    let (tray, tray_rx) = {
+        let (tx, rx) = crossbeam_channel::bounded(16);
+        let handle =
+            crate::tray::spawn_tray(tx, !transcripts.is_empty(), preferred_model.as_deref()).ok();
+        (handle, rx)
+    };
 
     let fresh_install = models.is_empty();
     let requested_screen = std::env::var("AVOXADO_SCREEN").ok();
@@ -450,6 +461,10 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         #[cfg(all(feature = "tray", target_os = "linux"))]
         tray,
         #[cfg(all(feature = "tray", target_os = "linux"))]
+        tray_rx,
+        #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
+        tray,
+        #[cfg(all(feature = "tray", any(windows, target_os = "macos")))]
         tray_rx,
         sheet_restore_requested: false,
         quit_requested: false,
@@ -1121,7 +1136,10 @@ impl App {
 
     /// Drain session + watcher channels into UI state. Returns true if any event was processed.
     fn poll_channels(&mut self, ctx: &egui::Context) -> bool {
-        #[cfg(not(all(feature = "tray", target_os = "linux")))]
+        #[cfg(not(all(
+            feature = "tray",
+            any(target_os = "linux", windows, target_os = "macos")
+        )))]
         let _ = ctx;
         let mut had_activity = false;
         #[cfg(all(feature = "tray", target_os = "linux"))]
@@ -1911,8 +1929,8 @@ fn hotkey_status(trigger: &avoxado_core::Trigger, binding: &TriggerBinding) -> S
                 pretty_trigger_key(&trigger.key),
                 watcher.device_count()
             ),
-            None if cfg!(target_os = "macos") && trigger.key == "KEY_F9" => {
-                "F9 works here. Allow Input Monitoring for global hold.".to_owned()
+            None if cfg!(target_os = "macos") && trigger.key == "KEY_F5" => {
+                "F5 works here. Allow Input Monitoring for global hold.".to_owned()
             }
             None if cfg!(target_os = "macos") => {
                 "Allow Input Monitoring, then apply your shortcut.".to_owned()
@@ -1920,7 +1938,9 @@ fn hotkey_status(trigger: &avoxado_core::Trigger, binding: &TriggerBinding) -> S
             None if trigger.key == "KEY_F9" => {
                 "F9 works in this window. Global hold needs keyboard access.".to_owned()
             }
-            None => "No keyboard access for global hold. Use F9 or Toggle.".to_owned(),
+            None => {
+                "No keyboard access for global hold. Use Toggle or apply your shortcut.".to_owned()
+            }
         },
     }
 }
