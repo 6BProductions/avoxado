@@ -64,12 +64,11 @@ pub fn identify(entries: &[Entry]) -> Probe {
         return kind_probe;
     }
 
-    // Streaming Zipformer transducer: encoder-/decoder-/joiner- ONNX + tokens.
-    if has_prefix("encoder-")
-        && has_prefix("decoder-")
-        && has_prefix("joiner-")
-        && has("tokens.txt")
-    {
+    // Streaming Zipformer transducer: encoder/decoder/joiner ONNX + tokens.
+    // Accepts dashed (`encoder-epoch-*.onnx`) and dash-less (`encoder.onnx`)
+    // export names; the joiner requirement keeps whisper ONNX exports
+    // (encoder + decoder, no joiner) out of this branch.
+    if has_prefix("encoder") && has_prefix("decoder") && has_prefix("joiner") && has("tokens.txt") {
         return Probe::Identified {
             kind: ModelKind::StreamingZipformer,
             language: None,
@@ -180,6 +179,25 @@ mod tests {
             e("tokens.txt", 20),
         ];
         assert!(matches!(identify(&no_joiner), Probe::Unrecognized { .. }));
+    }
+
+    #[test]
+    fn streaming_zipformer_accepts_dashless_heads() {
+        // Kroko-style exports name the heads without a dash (`encoder.onnx`).
+        // The joiner still separates them from whisper ONNX exports.
+        let kroko = [
+            e("encoder.onnx", 100),
+            e("decoder.onnx", 50),
+            e("joiner.onnx", 10),
+            e("tokens.txt", 20),
+        ];
+        assert_eq!(
+            identify(&kroko),
+            Probe::Identified {
+                kind: ModelKind::StreamingZipformer,
+                language: None
+            }
+        );
     }
 
     #[test]

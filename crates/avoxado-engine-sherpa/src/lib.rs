@@ -80,20 +80,24 @@ impl SherpaTranscriber {
 
         match record.kind {
             ModelKind::OfflineTransducer => {
+                // Match both dashed exports (`encoder-epoch-*.onnx`) and
+                // dash-less ones (`encoder.onnx`, the NeMo/Parakeet style).
+                // A catalog install pins an exact file set, so there is
+                // never more than one candidate head in the folder.
                 let encoder = find_file(
                     &record.path,
-                    |name| name.starts_with("encoder-") && name.ends_with(".onnx"),
-                    "encoder-*.onnx",
+                    |name| name.starts_with("encoder") && name.ends_with(".onnx"),
+                    "encoder*.onnx",
                 )?;
                 let decoder = find_file(
                     &record.path,
-                    |name| name.starts_with("decoder-") && name.ends_with(".onnx"),
-                    "decoder-*.onnx",
+                    |name| name.starts_with("decoder") && name.ends_with(".onnx"),
+                    "decoder*.onnx",
                 )?;
                 let joiner = find_file(
                     &record.path,
-                    |name| name.starts_with("joiner-") && name.ends_with(".onnx"),
-                    "joiner-*.onnx",
+                    |name| name.starts_with("joiner") && name.ends_with(".onnx"),
+                    "joiner*.onnx",
                 )?;
                 config.model_config.transducer.encoder = Some(path_string(encoder));
                 config.model_config.transducer.decoder = Some(path_string(decoder));
@@ -193,8 +197,9 @@ pub struct StreamingTranscriber {
 }
 
 impl StreamingTranscriber {
-    /// Load a streaming transducer triplet (encoder/decoder/joiner with
-    /// `chunk-16-left-*` names) + tokens.
+    /// Load a streaming transducer triplet + tokens. Heads follow the
+    /// classic `chunk-16-left-*` exports (`encoder-epoch-*.onnx`) or the
+    /// dash-less Kroko style (`encoder.onnx`).
     pub fn load(record: &ModelRecord) -> Result<Self> {
         let started = std::time::Instant::now();
         let pick = |prefix: &str| {
@@ -204,9 +209,9 @@ impl StreamingTranscriber {
                 &format!("{prefix}*.onnx"),
             )
         };
-        let encoder = pick("encoder-")?;
-        let decoder = pick("decoder-")?;
-        let joiner = pick("joiner-")?;
+        let encoder = pick("encoder")?;
+        let decoder = pick("decoder")?;
+        let joiner = pick("joiner")?;
         let mut config = OnlineRecognizerConfig::default();
         config.model_config.transducer.encoder = Some(path_string(encoder));
         config.model_config.transducer.decoder = Some(path_string(decoder));

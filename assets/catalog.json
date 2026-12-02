@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-20",
+  "updated": "2026-12-02",
   "language_sets": {
     "whisper": [
       "af",
@@ -593,6 +593,163 @@
       ]
     },
     {
+      "id": "zipformer-en-gigaspeech",
+      "name": "Zipformer English GigaSpeech (ONNX)",
+      "blurb": "English transducer trained on 10k hours of GigaSpeech podcasts and audiobooks. Strong accuracy, very fast on CPU.",
+      "family": "zipformer",
+      "license": "apache-2.0",
+      "parameters": "73M",
+      "repository": "k2-fsa/sherpa-onnx-zipformer-gigaspeech-2023-12-12",
+      "languages": [
+        "en"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "offline-transducer",
+        "language": "en"
+      },
+      "files": [
+        {
+          "filename": "encoder-epoch-30-avg-1.int8.onnx",
+          "size": 72850738,
+          "sha256": "d3eff4b1bd747bd781a47966795988539227d05638524b0313f26d3a166962d7"
+        },
+        {
+          "filename": "decoder-epoch-30-avg-1.int8.onnx",
+          "size": 540688,
+          "sha256": "2b0580feb757696fa929922670b7126aaee609630349a1809fd5a2aee926d56e"
+        },
+        {
+          "filename": "joiner-epoch-30-avg-1.int8.onnx",
+          "size": 259417,
+          "sha256": "80160e45cca71dd52f6b0a6d3d12be18126f5308b2d4ba03f001300fea377c64"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 5020,
+          "sha256": "0ef7d736bf4de3ef947292e4b119ef13f6808cd5f3aec225a843a7135ac1c2ce"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-en-punct",
+      "name": "Zipformer English Punctuated (ONNX)",
+      "blurb": "English transducer trained on 50k hours of audiobooks. Outputs punctuation and capitalization directly.",
+      "family": "zipformer",
+      "license": "apache-2.0",
+      "parameters": "68M",
+      "repository": "csukuangfj/sherpa-onnx-zipformer-en-libriheavy-20230830-large-punct-case",
+      "languages": [
+        "en"
+      ],
+      "curated": false,
+      "badge": "PUNCTUATED",
+      "manifest": {
+        "kind": "offline-transducer",
+        "language": "en"
+      },
+      "files": [
+        {
+          "filename": "encoder-epoch-16-avg-2.int8.onnx",
+          "size": 68780141,
+          "sha256": "0d8f093dbff6eb912b097f82d632e591811c6fa91cd6a641b0186adef56cf3e2"
+        },
+        {
+          "filename": "decoder-epoch-16-avg-2.int8.onnx",
+          "size": 670318,
+          "sha256": "8e3cb91d6f343bf9df29a0b4b8ba118a03943d862daf2846d8366e70e8803a7e"
+        },
+        {
+          "filename": "joiner-epoch-16-avg-2.int8.onnx",
+          "size": 391431,
+          "sha256": "4f92d4e2300943c7380f157a982216dee4d5a698ee5744c48c95beae5b08fcef"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 7368,
+          "sha256": "8eb972ab97543df33e055e10934fc48fd827116760ea11c7ed29214e0dec4e3b"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-ko",
+      "name": "Zipformer Korean (ONNX)",
+      "blurb": "Korean dictation trained on KsponSpeech. Fast on CPU with solid everyday accuracy.",
+      "family": "zipformer",
+      "license": "apache-2.0",
+      "parameters": "71M",
+      "repository": "k2-fsa/sherpa-onnx-zipformer-korean-2024-06-24",
+      "languages": [
+        "ko"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "offline-transducer",
+        "language": "ko"
+      },
+      "files": [
+        {
+          "filename": "encoder-epoch-99-avg-1.int8.onnx",
+          "size": 70784728,
+          "sha256": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b"
+        },
+        {
+          "filename": "decoder-epoch-99-avg-1.int8.onnx",
+          "size": 2844692,
+          "sha256": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb"
+        },
+        {
+          "filename": "joiner-epoch-99-avg-1.int8.onnx",
+          "size": 2581421,
+          "sha256": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 60246,
+          "sha256": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-vi",
+      "name": "Zipformer Vietnamese (ONNX)",
+      "blurb": "Vietnamese dictation trained on 70k hours of pseudo labeled audio. Fast on CPU.",
+      "family": "zipformer",
+      "license": "apache-2.0",
+      "parameters": "71M",
+      "repository": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
+      "languages": [
+        "vi"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "offline-transducer",
+        "language": "vi"
+      },
+      "files": [
+        {
+          "filename": "encoder-epoch-12-avg-8.int8.onnx",
+          "size": 70876129,
+          "sha256": "b3abdef7a660fea7faf5e076b3c7613b0fc98406707103784d018189bb522124"
+        },
+        {
+          "filename": "decoder-epoch-12-avg-8.onnx",
+          "size": 5165084,
+          "sha256": "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"
+        },
+        {
+          "filename": "joiner-epoch-12-avg-8.int8.onnx",
+          "size": 1033417,
+          "sha256": "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 25847,
+          "sha256": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
+        }
+      ]
+    },
+    {
       "id": "sensevoice",
       "name": "SenseVoice Small (ONNX)",
       "blurb": "Mandarin, Cantonese, English, Japanese, Korean with language auto-detect. Follows the FunASR model agreement.",
@@ -689,6 +846,123 @@
           "filename": "tokens.txt",
           "size": 5048,
           "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-live-fr",
+      "name": "Zipformer French LIVE",
+      "blurb": "Streaming French: text appears word by word while you speak. Kroko community model under CC BY SA.",
+      "family": "zipformer",
+      "license": "cc-by-sa",
+      "parameters": "18M",
+      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06",
+      "languages": [
+        "fr"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "streaming-zipformer",
+        "language": "fr"
+      },
+      "files": [
+        {
+          "filename": "encoder.onnx",
+          "size": 70092599,
+          "sha256": "e02facae1daf6f1f13da67ea3ace7c722516d0868d1768d78c0580bc22cc0c5b"
+        },
+        {
+          "filename": "decoder.onnx",
+          "size": 617488,
+          "sha256": "6aed547570e3ab5afc05429a017cedd3a056c16df3baa5703f02461cefa25bac"
+        },
+        {
+          "filename": "joiner.onnx",
+          "size": 336817,
+          "sha256": "a51eec759bcdcaae2614686fa2a8b57417b2d420dd55a5a5558b388d35a9b2b6"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 5415,
+          "sha256": "fedfb9c844bfb2bf14171f8184863e3d617b815a8667bdd9fc9a3149fde73298"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-live-de",
+      "name": "Zipformer German LIVE",
+      "blurb": "Streaming German: text appears word by word while you speak. Kroko community model under CC BY SA.",
+      "family": "zipformer",
+      "license": "cc-by-sa",
+      "parameters": "18M",
+      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
+      "languages": [
+        "de"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "streaming-zipformer",
+        "language": "de"
+      },
+      "files": [
+        {
+          "filename": "encoder.onnx",
+          "size": 70091557,
+          "sha256": "6e83993d6967ec7a3498b055b7e85ace85b5d64d1b1e8773cb29a43a11f5edb5"
+        },
+        {
+          "filename": "decoder.onnx",
+          "size": 617489,
+          "sha256": "94a29592b403c53fa2231b478637da1ab4abcef7f5e46e432098416a4a3ed562"
+        },
+        {
+          "filename": "joiner.onnx",
+          "size": 336817,
+          "sha256": "28356bff070aea51ab1d725a3278e81d19f9300f860d3248a7014292264df15a"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 5606,
+          "sha256": "86e8370994ff2c01149ba8c4f8709aa93cdc18914b27a717e291e96faf39a6eb"
+        }
+      ]
+    },
+    {
+      "id": "zipformer-live-es",
+      "name": "Zipformer Spanish LIVE",
+      "blurb": "Streaming Spanish: text appears word by word while you speak. Kroko community model under CC BY SA.",
+      "family": "zipformer",
+      "license": "cc-by-sa",
+      "parameters": "39M",
+      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+      "languages": [
+        "es"
+      ],
+      "curated": false,
+      "manifest": {
+        "kind": "streaming-zipformer",
+        "language": "es"
+      },
+      "files": [
+        {
+          "filename": "encoder.onnx",
+          "size": 154878102,
+          "sha256": "2d9f5ef87d1a5257f8a6687e21501c56f3aa2fcbfcfab9364dcc4ce4e06ae81b"
+        },
+        {
+          "filename": "decoder.onnx",
+          "size": 617488,
+          "sha256": "d4ce176b94b25f7acc88717bc3f704fcf5d6e131aaac2e0cabab3885541181ee"
+        },
+        {
+          "filename": "joiner.onnx",
+          "size": 336817,
+          "sha256": "dae35df88d676e320fcdb99217328e66dcf722bf11b0f2459e14ddb5b982ded5"
+        },
+        {
+          "filename": "tokens.txt",
+          "size": 6385,
+          "sha256": "1be5e0a58e05d06d327df4c6b7b5e4f8aba01da6981eb016fcaceafc6a56680f"
         }
       ]
     }
