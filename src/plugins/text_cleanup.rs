@@ -395,15 +395,26 @@ mod tests {
     fn punctuation_support_states_what_the_model_will_do() {
         // The model is English-only: without English chosen it stays out of
         // the way, whether nothing is active or the active model is not
-        // English-only.
-        assert_eq!(
-            punctuation_support(std::path::Path::new(""), None),
-            PunctuationSupport::NeedsEnglish
-        );
-        assert_eq!(
-            punctuation_support(std::path::Path::new(""), Some("multi")),
-            PunctuationSupport::NeedsEnglish
-        );
+        // English-only. A build without the sherpa lane has no model to
+        // speak of and answers NotBuilt for every question.
+        #[cfg(feature = "sherpa")]
+        {
+            assert_eq!(
+                punctuation_support(std::path::Path::new(""), None),
+                PunctuationSupport::NeedsEnglish
+            );
+            assert_eq!(
+                punctuation_support(std::path::Path::new(""), Some("multi")),
+                PunctuationSupport::NeedsEnglish
+            );
+        }
+        #[cfg(not(feature = "sherpa"))]
+        for language in [None, Some("multi"), Some("en")] {
+            assert_eq!(
+                punctuation_support(std::path::Path::new(""), language),
+                PunctuationSupport::NotBuilt
+            );
+        }
 
         #[cfg(feature = "sherpa")]
         {
@@ -423,12 +434,5 @@ mod tests {
             let _ = std::fs::remove_dir_all(full);
             let _ = std::fs::remove_dir_all(empty);
         }
-
-        // A build without the sherpa lane has no model to speak of.
-        #[cfg(not(feature = "sherpa"))]
-        assert_eq!(
-            punctuation_support(std::path::Path::new(""), Some("en")),
-            PunctuationSupport::NotBuilt
-        );
     }
 }
