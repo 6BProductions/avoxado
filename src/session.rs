@@ -36,6 +36,9 @@ const MIN_SILENCE_SAMPLES: usize = 4_000; // 250 ms at 16 kHz
 pub enum Command {
     /// Build and activate the model; on failure the current engine stays.
     LoadModel(ModelRecord),
+    /// Drop the active engine (stop a live session first). Emits
+    /// `CoreEvent::ModelUnloaded` once no model files are held open.
+    UnloadModel,
     /// Begin listening (GUI button / switchboard trigger).
     StartSession,
     /// Stop listening and finalize (GUI button / switchboard trigger).
@@ -598,6 +601,21 @@ fn run_loop(
                         }
                     }
                 }
+                Ok(Command::UnloadModel) => {
+                    // A live session would keep streaming into a dead
+                    // engine, and held files would break deletion on
+                    // platforms that lock open files. Stop, then drop.
+                    if controller.state != SessionState::Idle {
+                        controller.stop(&events);
+                    }
+                    let name = controller
+                        .engine
+                        .as_ref()
+                        .map(|engine| engine.info().name.clone())
+                        .unwrap_or_default();
+                    controller.engine = None;
+                    let _ = events.send(CoreEvent::ModelUnloaded { name });
+                }
                 Ok(Command::StartSession) => controller.start(&events),
                 Ok(Command::StopSession) => controller.stop(&events),
                 Ok(Command::HoldTrigger(pressed)) => controller.hold_trigger(pressed, &events),
@@ -910,6 +928,60 @@ mod tests {
             !events
                 .iter()
                 .any(|event| matches!(event, CoreEvent::MicSilent { .. }))
+        );
+    }
+
+    /// An engine with a real name, so the unload confirmation can carry it.
+    #[cfg(feature = "mic")]
+    struct NamedEngine(&'static str);
+
+    #[cfg(feature = "mic")]
+    impl Transcriber for NamedEngine {
+        fn info(&self) -> &avoxado_core::ModelInfo {
+            static INFO: std::sync::OnceLock<avoxado_core::ModelInfo> = std::sync::OnceLock::new();
+            INFO.get_or_init(|| avoxado_core::ModelInfo {
+                name: "whisper-base-en".to_owned(),
+                kind: avoxado_core::ModelKind::WhisperCpp,
+                language: "en".to_owned(),
+                path: std::path::PathBuf::new(),
+                size_bytes: 1,
+            })
+        }
+        fn push(&mut self, _: &[f32]) -> avoxado_core::Transcript {
+            avoxado_core::Transcript::default()
+        }
+        fn flush(&mut self) -> avoxado_core::Result<Option<avoxado_core::Transcript>> {
+            Ok(None)
+        }
+        fn wants_segments(&self) -> bool {
+            false
+        }
+    }
+
+    /// Unloading reports the freed model name; the GUI deletes the folder
+    /// only after this confirmation arrives (file locks on Windows).
+    #[cfg(feature = "mic")]
+    #[test]
+    fn unload_model_drops_the_engine_and_emits_the_confirmation() {
+        let Ok(session) = Session::spawn(
+            Some(Box::new(NamedEngine("whisper-base-en"))),
+            Box::new(NoopTyper),
+            Triggers::default(),
+            None,
+            None,
+        ) else {
+            panic!("could not start session");
+        };
+        assert_eq!(
+            session.events.recv_timeout(Duration::from_secs(1)),
+            Ok(CoreEvent::State(SessionState::Idle))
+        );
+        session.send(Command::UnloadModel);
+        assert_eq!(
+            session.events.recv_timeout(Duration::from_secs(1)),
+            Ok(CoreEvent::ModelUnloaded {
+                name: "whisper-base-en".to_owned()
+            })
         );
     }
 

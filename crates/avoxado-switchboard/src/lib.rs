@@ -166,9 +166,10 @@ pub fn to_wire(event: &CoreEvent) -> Option<WireEvent> {
         CoreEvent::MicSilent { device } => Some(WireEvent::Error {
             message: format!("no signal from microphone `{device}` — pick another in Settings"),
         }),
-        CoreEvent::Partial { .. } | CoreEvent::ModelsChanged | CoreEvent::ModelLoading { .. } => {
-            None
-        }
+        CoreEvent::Partial { .. }
+        | CoreEvent::ModelsChanged
+        | CoreEvent::ModelLoading { .. }
+        | CoreEvent::ModelUnloaded { .. } => None,
     }
 }
 

@@ -180,6 +180,12 @@ pub enum CoreEvent {
         /// Human-readable failure reason.
         reason: String,
     },
+    /// The engine was unloaded: no model is active and its files are no
+    /// longer held open, so the folder can safely be deleted.
+    ModelUnloaded {
+        /// Name of the model that was unloaded.
+        name: String,
+    },
     /// A session-level failure (typer, capture, trigger) that did not stop
     /// the daemon.
     Error {

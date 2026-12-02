@@ -260,6 +260,7 @@ fn print_event(event: &avoxado_core::CoreEvent) {
         CoreEvent::ModelLoading { name } => println!("model `{name}` loading…"),
         CoreEvent::ModelReady { name, load_ms } => println!("model `{name}` ready in {load_ms}ms"),
         CoreEvent::ModelFailed { name, reason } => println!("model `{name}` FAILED: {reason}"),
+        CoreEvent::ModelUnloaded { name } => println!("model `{name}` unloaded"),
         CoreEvent::MicSilent { device } => {
             println!(
                 "mic silent: no signal from `{device}` — pick the right device in the GUI Settings"

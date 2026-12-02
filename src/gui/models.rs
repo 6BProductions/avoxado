@@ -117,7 +117,7 @@ pub fn draw_sheet(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             widgets::caps_label(ui, "INSTALLED & ACTIVE", theme.accent);
             ui.add_space(4.0);
             match &active {
-                Some(record) => draw_active_card(ui, theme, record),
+                Some(record) => draw_active_card(app, ui, theme, record),
                 None => {
                     ui.add(egui::Label::new(
                         egui::RichText::new(
@@ -162,8 +162,14 @@ pub fn draw_sheet(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         });
 }
 
-/// The ACTIVE card: blue-stroked, check pill, meta line.
-fn draw_active_card(ui: &mut egui::Ui, theme: &Theme, record: &avoxado_models::ModelRecord) {
+/// The ACTIVE card: blue-stroked, check pill, meta line, and a remove
+/// affordance for freeing the disk space.
+fn draw_active_card(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    record: &avoxado_models::ModelRecord,
+) {
     egui::Frame::new()
         .fill(theme.card)
         .stroke(egui::Stroke::new(1.5, theme.accent))
@@ -212,9 +218,49 @@ fn draw_active_card(ui: &mut egui::Ui, theme: &Theme, record: &avoxado_models::M
                         egui::FontId::proportional(10.0),
                         theme.accent,
                     );
+                    ui.add_space(6.0);
+                    // Removing the active model unloads it first; the
+                    // session confirms before any file is deleted.
+                    if remove_button(app, ui, theme, &record.name) {
+                        app.remove_model(record);
+                    }
                 });
             });
         });
+}
+
+/// Two-step destructive button (Remove, then Confirm), keyed by model id
+/// so only one card is armed at a time. Returns true exactly when the
+/// second click confirms the removal.
+fn remove_button(app: &mut App, ui: &mut egui::Ui, theme: &Theme, id: &str) -> bool {
+    let armed = app.arm_delete.as_deref() == Some(id);
+    let (label, tip) = if armed {
+        (
+            "Confirm",
+            "Click again to delete the model files from disk.",
+        )
+    } else {
+        ("Remove", "Delete the model files from disk to free space.")
+    };
+    let button = widgets::action_button(
+        ui,
+        theme,
+        label,
+        egui::vec2(84.0, CONTROL_HEIGHT),
+        ButtonTone::Danger,
+        true,
+    )
+    .on_hover_text(tip);
+    if !button.clicked() {
+        return false;
+    }
+    if armed {
+        app.arm_delete = None;
+        true
+    } else {
+        app.arm_delete = Some(id.to_owned());
+        false
+    }
 }
 
 /// One available-model card: installed (activate), downloading (progress +
@@ -257,7 +303,9 @@ fn draw_available_card(app: &mut App, ui: &mut egui::Ui, theme: &Theme, index: u
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     draw_state_action(app, ui, theme, index, &state, is_installed);
-                    if let Some(badge) = entry.badge.as_deref() {
+                    // Installed cards show Activate + Remove instead; the
+                    // badge already did its job at discovery time.
+                    if let Some(badge) = entry.badge.as_deref().filter(|_| !is_installed) {
                         ui.add_space(6.0);
                         draw_badge(ui, theme, badge);
                     }
@@ -351,6 +399,13 @@ fn draw_state_action(
                 {
                     if let Some(record) = app.models.iter().find(|m| m.name == CATALOG[index].id) {
                         app.session.send(Command::LoadModel(record.clone()));
+                    }
+                }
+                ui.add_space(6.0);
+                if remove_button(app, ui, theme, &CATALOG[index].id) {
+                    if let Some(record) = app.models.iter().find(|m| m.name == CATALOG[index].id) {
+                        let record = record.clone();
+                        app.remove_model(&record);
                     }
                 }
             } else {

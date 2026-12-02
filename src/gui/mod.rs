@@ -152,6 +152,13 @@ pub struct App {
     sort_newest_first: bool,
     history_search: String,
     confirm_clear_history: bool,
+    /// Model card currently showing its confirm click (two-step removal,
+    /// same destructive pattern as `confirm_clear_history`). Holds the id.
+    arm_delete: Option<String>,
+    /// Active model awaiting deletion: `UnloadModel` was sent, and the
+    /// folder is removed only once the session confirms the engine is
+    /// dropped (platforms that lock open files would refuse the delete).
+    pending_delete: Option<ModelRecord>,
     session_error: Option<String>,
     /// The link opener child in flight. Polled every logic tick so a
     /// failed default-browser handler surfaces as an error instead of a
@@ -427,6 +434,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         sort_newest_first: true,
         history_search: String::new(),
         confirm_clear_history: false,
+        arm_delete: None,
+        pending_delete: None,
         session_error: None,
         open_child: None,
         typer_notice_dismissed: false,
@@ -1246,6 +1255,22 @@ impl App {
                         self.active_model = None;
                     }
                 }
+                CoreEvent::ModelUnloaded { name } => {
+                    // The engine is gone and its files are closed: finish
+                    // any pending removal now (see `App::remove_model`).
+                    if self.active_model.as_deref() == Some(&name) {
+                        self.active_model = None;
+                    }
+                    #[cfg(all(feature = "tray", target_os = "linux"))]
+                    if let Some(tray) = &self.tray {
+                        tray.update_model("");
+                    }
+                    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+                    if let Some(tray) = &self.tray {
+                        tray.update_model("");
+                    }
+                    self.finish_pending_delete();
+                }
                 CoreEvent::Error { message } => self.session_error = Some(message),
                 CoreEvent::MicSilent { .. } => {
                     self.session_error = Some("No audio signal in the last recording.".to_owned());
@@ -1441,6 +1466,60 @@ impl App {
         config.model = Some(name.to_owned());
         if let Err(e) = config.save(&self.config_paths) {
             debug!(error = %e, "could not persist model choice");
+        }
+    }
+
+    /// Remove an installed model and free its disk space. Removing the
+    /// active model is two-phase: the session must drop the engine first,
+    /// because platforms that lock open files (Windows) refuse to delete
+    /// while the model is in memory. The confirmation event
+    /// ([`avoxado_core::CoreEvent::ModelUnloaded`]) lands in `poll_channels`
+    /// and completes via `finish_pending_delete`.
+    pub(crate) fn remove_model(&mut self, record: &ModelRecord) {
+        if self.active_model.as_deref() == Some(&record.name) {
+            self.pending_delete = Some(record.clone());
+            self.session.send(Command::UnloadModel);
+            return;
+        }
+        self.finish_remove(record);
+    }
+
+    /// Delete the model folder, rescan, and forget the saved choice when
+    /// it pointed at this model. The watcher's own rescan follows
+    /// separately; this one keeps the click snappy.
+    fn finish_remove(&mut self, record: &ModelRecord) {
+        let freed = avoxado_models::human_bytes(record.size_bytes);
+        if let Err(e) = std::fs::remove_dir_all(&record.path) {
+            self.session_error = Some(format!("could not remove {}: {e}", record.name));
+            return;
+        }
+        self.models = self.registry.scan().unwrap_or_default();
+        self.clear_saved_model(&record.name);
+        self.toast = Some((
+            Instant::now(),
+            format!("Removed {} (freed {freed}).", record.name),
+        ));
+    }
+
+    /// Complete the removal of the formerly active model once its unload
+    /// is confirmed (no pending removal is a no-op).
+    fn finish_pending_delete(&mut self) {
+        if let Some(record) = self.pending_delete.take() {
+            self.finish_remove(&record);
+        }
+    }
+
+    /// Mirror of `persist_active_model`: forget the saved model choice
+    /// when its model is gone, so the next daemon start scans the
+    /// registry instead of erroring on a missing folder.
+    fn clear_saved_model(&self, name: &str) {
+        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
+        if config.model.as_deref() != Some(name) {
+            return;
+        }
+        config.model = None;
+        if let Err(e) = config.save(&self.config_paths) {
+            debug!(error = %e, "could not clear model choice");
         }
     }
 
