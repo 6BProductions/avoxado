@@ -940,7 +940,7 @@ mod tests {
         fn info(&self) -> &avoxado_core::ModelInfo {
             static INFO: std::sync::OnceLock<avoxado_core::ModelInfo> = std::sync::OnceLock::new();
             INFO.get_or_init(|| avoxado_core::ModelInfo {
-                name: "whisper-base-en".to_owned(),
+                name: self.0.to_owned(),
                 kind: avoxado_core::ModelKind::WhisperCpp,
                 language: "en".to_owned(),
                 path: std::path::PathBuf::new(),
