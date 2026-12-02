@@ -28,6 +28,9 @@ const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/icons/avoxado-app-128.png
 /// Handle to the live status item. Dropping it removes the icon, so the
 /// front-end keeps this around for the app's whole life.
 pub struct TrayHandle {
+    /// Held for its lifetime, never read: dropping the icon removes the
+    /// status item from the menu bar / taskbar.
+    #[allow(dead_code)]
     tray: tray_icon::TrayIcon,
     record: MenuItem,
     copy: MenuItem,
