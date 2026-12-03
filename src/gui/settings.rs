@@ -22,6 +22,27 @@ pub(crate) const FORUM_URL: &str = "https://www.6bp.dev/forum";
 /// Liberapay, behind the donate button under the About and LEGAL blocks.
 pub(crate) const DONATE_URL: &str = "https://liberapay.com/6bproductions/donate";
 
+/// Whether this build can offer live dictation: the pipeline is compiled
+/// in (feature `continuous`) *and* a voice-activity model exists to find
+/// sentence ends — that is the ONNX (sherpa) lane, which today ships on
+/// Linux only. Elsewhere the settings say so instead of offering a
+/// switch that would type in window-sized chunks.
+const LIVE_DICTATION_AVAILABLE: bool = cfg!(all(feature = "continuous", feature = "sherpa"));
+
+const LIVE_DICTATION_BLURB: &str = "Text appears in this window while you speak and is typed \
+     sentence by sentence. Works with the live Zipformer, Moonshine and Whisper models. \
+     Install the Voice Activity model (Models) for crisp sentence endings.";
+/// Opt-in, and deliberately so: correction is the one part of live
+/// dictation that rewrites text already sitting in the target window.
+const IN_PLACE_CORRECTION_BLURB: &str = "The words still being spoken are corrected in the \
+     target window as the recognizer settles. Turns itself off the moment you type or \
+     click.";
+const LIVE_DICTATION_UNAVAILABLE_BLURB: &str = "Live dictation needs the ONNX speech models, \
+     which this build does not include.";
+const LIVE_DICTATION_UNAVAILABLE_ON_BLURB: &str = "Live dictation is switched on in the config \
+     file, but this build has no voice-activity model: text is typed when you stop, not \
+     sentence by sentence.";
+
 /// The About box's public pages, opened in the system browser. The
 /// repository's address has one home, shared with the update check.
 pub(super) const ABOUT_LINKS: [(&str, &str); 3] = [
@@ -288,19 +309,55 @@ fn draw_general(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
 
     // --- Continuous dictation ---
     widgets::section(ui, theme, "Continuous dictation", |ui| {
-        let mut enabled = app.continuous_enabled;
-        if widgets::toggle_switch(ui, theme, &mut enabled, "Dictate live (experimental)").changed()
-        {
-            app.set_continuous_enabled(enabled);
+        if LIVE_DICTATION_AVAILABLE {
+            let mut enabled = app.continuous_enabled;
+            if widgets::toggle_switch(ui, theme, &mut enabled, "Dictate live (experimental)")
+                .changed()
+            {
+                app.set_continuous_enabled(enabled);
+            }
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(
+                egui::RichText::new(LIVE_DICTATION_BLURB)
+                    .small()
+                    .color(theme.muted),
+            ));
+            // Correction only means something while live dictation is on.
+            if app.continuous_enabled {
+                ui.add_space(10.0);
+                let mut revise = app.revision_enabled;
+                if widgets::toggle_switch(
+                    ui,
+                    theme,
+                    &mut revise,
+                    "Correct text in place (experimental)",
+                )
+                .changed()
+                {
+                    app.set_revision_enabled(revise);
+                }
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(
+                    egui::RichText::new(IN_PLACE_CORRECTION_BLURB)
+                        .small()
+                        .color(theme.muted),
+                ));
+            }
+        } else if app.continuous_enabled {
+            // Switched on by hand in the config file: say what that
+            // amounts to here rather than showing a dead switch.
+            ui.add(egui::Label::new(
+                egui::RichText::new(LIVE_DICTATION_UNAVAILABLE_ON_BLURB)
+                    .small()
+                    .color(theme.muted),
+            ));
+        } else {
+            ui.add(egui::Label::new(
+                egui::RichText::new(LIVE_DICTATION_UNAVAILABLE_BLURB)
+                    .small()
+                    .color(theme.muted),
+            ));
         }
-        ui.add_space(4.0);
-        ui.add(egui::Label::new(
-            egui::RichText::new(
-                "Text appears while you speak and corrects itself before                  settling. Works with the live Zipformer and Moonshine                  models; the VAD model below makes sentence endings snappy.",
-            )
-            .small()
-            .color(theme.muted),
-        ));
         ui.add_space(8.0);
     });
 

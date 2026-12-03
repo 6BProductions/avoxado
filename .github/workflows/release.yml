@@ -93,8 +93,9 @@ jobs:
         if: runner.os == 'Windows'
         run: '"LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV'
       # The ONNX lane is Linux-only: the sherpa feature is off, like in CI.
+      # `continuous` must be named because --no-default-features drops it.
       - name: Build
-        run: cargo build --release --locked --no-default-features --features gui
+        run: cargo build --release --locked --no-default-features --features gui,continuous
       - name: Zip
         run: |
           Compress-Archive -Path target/release/avoxado.exe,README.md,LICENSE-AGPL `

@@ -110,7 +110,7 @@ winit = { version = "0.30", default-features = false, features = ["x11"], option
 tray-icon = "0.27"
 
 [features]
-default = ["gui", "tray", "sherpa"]
+default = ["gui", "tray", "sherpa", "continuous"]
 # GUI (egui/eframe) — pure Rust, no system toolkit headers; implies the
 # model download path and mic capture (the Settings mic picker needs it,
 # so source builds of the GUI want ALSA headers on Linux; end users get
@@ -126,8 +126,11 @@ sherpa = ["dep:avoxado-engine-sherpa"]
 # Model downloads: HTTP + sha256 verification against the HF API's
 # source-of-truth checksums (no hardcoded hashes).
 download = ["dep:ureq", "dep:sha2"]
-# Continuous dictation: streaming backend slot + stabilized draft
-# partials, rendered HUD-only. Off by default — batch mode is untouched.
+# Continuous dictation: the live draft pipeline (streaming or windowed
+# backend), VAD endpointing, and opt-in in-place tail revision. Compiled
+# into every build; OFF at runtime until the user turns on "Dictate
+# live" in Settings — with the runtime mode off, sessions run the batch
+# path exactly as before.
 continuous = ["dep:avoxado-draft"]
 # Mic capture on Linux needs ALSA dev headers; off by default so the tree
 # builds on header-less machines. Dev: --features mic.

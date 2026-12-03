@@ -65,6 +65,20 @@ In **Settings → General → Recording hotkey**, choose a mode and select
 - **System tray** left-click starts or stops recording. The right-click
   menu also offers **Start recording** and **Stop recording**.
 
+### Live dictation (experimental)
+
+**Settings → General → Dictate live** replaces record-then-type with a
+live session: text appears in the transcript panel while you speak, and
+each sentence is typed the moment you pause. It works with the live
+Zipformer, Moonshine and Whisper models; install **Silero VAD** (Models)
+for crisp sentence endings. Linux only for now — the other platforms'
+builds do not include the ONNX lane it needs.
+
+Text is only ever appended. A second switch, **Correct text in place**
+(off by default), additionally rewrites the words you are still saying
+as the recognizer settles, and turns itself off the moment you type or
+click.
+
 **Building from source** (maintainers only — users never need this):
 
 ```sh

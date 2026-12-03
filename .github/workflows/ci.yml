@@ -28,14 +28,17 @@ jobs:
           - os: ubuntu-latest
             features: ""
             exclude: ""
+          # No sherpa lane off Linux (same as the release builds), so the
+          # feature set names what those builds do carry. `continuous`
+          # is listed explicitly because --no-default-features drops it.
           - os: windows-latest
-            features: --no-default-features --features gui
+            features: --no-default-features --features gui,continuous
             exclude: --exclude avoxado-engine-sherpa
           - os: macos-15
-            features: --no-default-features --features gui
+            features: --no-default-features --features gui,continuous
             exclude: --exclude avoxado-engine-sherpa
           - os: macos-15-intel
-            features: --no-default-features --features gui
+            features: --no-default-features --features gui,continuous
             exclude: --exclude avoxado-engine-sherpa
     runs-on: ${{ matrix.os }}
     steps:

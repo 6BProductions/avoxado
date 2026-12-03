@@ -1,6 +1,9 @@
 # Continuous dictation — design
 
-Status: **M0 draft for review** · 2026-12-03 · Feature flag: `continuous`
+Status: **M0–M4 implemented** (shipped in v0.5.67) · 2026-12-03 · Feature
+flag: `continuous` (compiled into every build; off at runtime until the
+user turns on "Dictate live"). What landed, and what did not, is recorded
+in [§10](#10-status-as-shipped).
 Companion documents: [ADR-0001](../adr/0001-incremental-injection-strategy.md)
 (injection strategy), [LICENSES.md](../../LICENSES.md) (model/license
 matrix), [capability probe report](../capability-probe.md).
@@ -403,3 +406,42 @@ ADR-0001, this design). Each patch below is independently revertible;
 | Sherpa endpointing + VAD disagreeing | Both are "silence happened" truths; commit fires once per boundary (first-wins, idempotent at the diff layer) |
 | windowed-lane RTF > 0.3 on weak CPUs | Moonshine tiny int8 as the default CPU pick (≈10x smaller decode than whisper), stride-skip backpressure, larger chunks; measured and surfaced |
 | Heavy sidecar demand (CT2/faster-whisper, Kyutai) | Not in M1–M4 scope; when evaluated, rides the external-plugin process boundary (UDS + JSON lines), never linked in |
+
+## 10. Status as shipped (v0.5.67)
+
+What of this design is in the tree, as verified by walking the real user
+paths (GUI toggle → model load → start → speak → sentence typed → stop)
+rather than the components alone. The first pass had passed CI green
+while none of those paths worked end to end; the defects that walk
+found are listed here so the record says what was actually fixed.
+
+| Piece | State |
+|---|---|
+| [A] capture ring | Done. Sized at 8 s — the constant had worked out to 128 ms, a 28 ms margin over the loop's 100 ms poll, for batch mode too. |
+| [B] Silero VAD segmenter | Done. Closes segments *and* drives the windowed lane's decode gate (the gate was never wired; silence was being decoded). |
+| [C] `ZipformerStream` | Done. |
+| [C] `WindowedStream` (whisper, Moonshine) | Done, and now reached: models of these kinds move into the pipeline slot when live dictation is on (only streaming Zipformer ever did). A full window is typed as one final instead of losing its first half; silence is never offered to a decoder; the window shrinks when decodes run long so the work per decode stays bounded. |
+| [C] `BatchStream` | Not built. Offline-transducer and SenseVoice models keep batch behavior with live dictation on. |
+| [D] LocalAgreement-2 | Done. |
+| [E] `RevisionPlanner` + property tests | Done. |
+| [F] T5 append-only typing | Done — the default. Consecutive sentences keep a word gap (engines trim their finals; they met as "world.How"). |
+| [F] T3 / T2 / T1 in-place correction | Implemented (Linux uinput, Windows SendInput, macOS AX) and **opt-in** ("Correct text in place"): compile-verified on all three, never run on real hardware. |
+| [F] human-input yield | Done on all three platforms. The watcher starts with the toggles (not only at app start) and at most once per process. |
+| [F] T4 clipboard tier, target classes, re-anchor | Not built (the Linux paste path restores the clipboard). |
+| [G] Tier B refiner | Done (`continuous.refine_model`, unset by default). With no refiner the draft final is the final — an early return had been discarding every VAD-closed sentence. |
+| [G] finals punctuation / ITN | **Not shipped.** The punctuation model was removed for having no license at source (LICENSES.md §4.6). |
+| §5 latency budgets | Per-session decode time and flicker in the session log. No p50/p95 panel; the budgets have not been measured on real hardware. |
+| §6.5 hardware gating | Done (probe, chips, modal, hardware-aware filters). No draft-plus-refiner *preset* picker. |
+| §8 WER vs offline oracle | **Not measured; the harness is not built.** |
+| Session start / model switch / daemon | Fixed: `start()` refused a pipeline-slot model (it checked the legacy slot only), and the daemon loaded the legacy engine regardless of the mode. |
+
+**Not verified anywhere yet:** a real microphone, a real target window,
+real decoder latency, real text quality. The toggle is labelled
+experimental and is off by default for that reason, and it is offered on
+Linux builds only — the voice-activity model the pipeline segments with
+ships with the ONNX lane.
+
+Next, in order: a real-microphone pass on Linux (X11 and Wayland); a way
+to feed the pipeline from a file so it can be exercised end to end
+without speaking; the WER harness (§8); a freely licensed punctuation
+model (LICENSES.md §4.6).

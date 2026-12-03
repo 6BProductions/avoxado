@@ -303,6 +303,10 @@ pub struct App {
     download_confirm: Option<usize>,
     /// Continuous-dictation toggle state (persisted via config).
     continuous_enabled: bool,
+    /// In-place tail correction (persisted via config). Opt-in: it is
+    /// the one part of live dictation that rewrites text already in the
+    /// target window.
+    revision_enabled: bool,
     /// Open hardware-requirement modal (hard-gated download).
     hw_modal: Option<crate::catalog::Requirements>,
     /// Press-to-talk press timestamp on the hero button (click vs hold).
@@ -451,6 +455,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         download_confirm: None,
         hw_modal: None,
         continuous_enabled: config.continuous.enabled,
+        revision_enabled: config.continuous.revision_enabled,
         arm_delete: None,
         pending_delete: None,
         session_error: None,
@@ -1049,16 +1054,31 @@ impl App {
     /// Toggle continuous dictation: persist the choice and apply it to
     /// the live controller (idle models re-slot immediately).
     fn set_continuous_enabled(&mut self, enabled: bool) {
-        self.continuous_enabled = enabled;
-        self.session.send(Command::SetContinuous(enabled));
+        self.update_continuous(|continuous| continuous.enabled = enabled);
+    }
+
+    /// Toggle in-place correction: persist the choice and bring the
+    /// revision tier in line with it straight away.
+    fn set_revision_enabled(&mut self, enabled: bool) {
+        self.update_continuous(|continuous| continuous.revision_enabled = enabled);
+    }
+
+    /// Persist one change to the `[continuous]` settings and apply the
+    /// result to the live controller: the mode itself, and the revision
+    /// tier behind it. The human-input watcher follows the toggles here
+    /// rather than only the app start, so turning live dictation (or
+    /// correction) on works from the very next recording.
+    fn update_continuous(&mut self, change: impl FnOnce(&mut avoxado_core::ContinuousCfg)) {
         let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
-        if config.continuous.enabled == enabled {
-            return;
-        }
-        config.continuous.enabled = enabled;
+        change(&mut config.continuous);
         if let Err(error) = config.save(&self.config_paths) {
-            debug!(error = %error, "could not persist the continuous setting");
+            debug!(error = %error, "could not persist the continuous settings");
         }
+        self.continuous_enabled = config.continuous.enabled;
+        self.revision_enabled = config.continuous.revision_enabled;
+        self.session
+            .send(Command::SetContinuous(config.continuous.enabled));
+        crate::session::configure_revision(&self.session, &config.continuous);
     }
 
     /// Apply the VAD controls: persist them, and hand the segmenter a
@@ -1282,6 +1302,11 @@ impl App {
                 CoreEvent::Final { text, latency_ms } => {
                     self.last_latency_ms = latency_ms;
                     self.partial_text = None;
+                    // In live dictation the final is the sentence whose
+                    // draft was on screen: it moved to history, so the
+                    // draft goes with it rather than lingering there.
+                    self.draft_stable = None;
+                    self.draft_tentative = None;
                     // The controller has already run the text processors: what
                     // was typed is what is kept.
                     let entry = transcripts::TranscriptEntry {
