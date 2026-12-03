@@ -28,6 +28,10 @@ pub(crate) const NO_SIGNAL_PEAK: f32 = 0.006;
 const MIN_SILENCE_CHECK: Duration = Duration::from_millis(250);
 #[cfg(feature = "mic")]
 const MIN_SILENCE_SAMPLES: usize = 4_000; // 250 ms at 16 kHz
+/// Consumer-side slice size: ~32 ms at 16 kHz — the framing handed to
+/// processors and engines, read out of the capture ring.
+#[cfg(feature = "mic")]
+const DRAIN_FRAMES: usize = 512;
 
 /// Commands the controller accepts (daemon, GUI, future switchboard).
 /// Several variants exist for the GUI front-end that lands next; the
@@ -304,12 +308,9 @@ impl Controller {
             return;
         }
         if let Some(capture) = self.capture.take() {
-            // The chunks already queued belong to the utterance, so they go
-            // through the processors like any other.
-            while let Ok(mut chunk) = capture.chunks().try_recv() {
-                self.condition(&mut chunk);
-                self.buffer.extend_from_slice(&chunk);
-            }
+            // The frames already buffered belong to the utterance, so they
+            // go through the processors like any other.
+            self.drain_capture(&capture);
         }
         self.state = SessionState::Paused;
         let _ = events.send(CoreEvent::State(SessionState::Paused));
@@ -366,11 +367,8 @@ impl Controller {
         {
             // Dropping the capture stops the stream (idle cost back to ~0).
             if let Some(capture) = self.capture.take() {
-                // Drain whatever is still queued so the tail isn't lost.
-                while let Ok(mut chunk) = capture.chunks().try_recv() {
-                    self.condition(&mut chunk);
-                    self.buffer.extend_from_slice(&chunk);
-                }
+                // Drain whatever is still buffered so the tail isn't lost.
+                self.drain_capture(&capture);
                 if capture.dropped_chunks() > 0 {
                     let _ = events.send(CoreEvent::Error {
                         message: format!(
@@ -493,6 +491,25 @@ impl Controller {
             #[cfg(feature = "mic")]
             SessionState::Paused => self.resume(events),
             _ => self.start(events),
+        }
+    }
+
+    /// Pull every buffered frame out of `capture`, run them through the
+    /// processors, and append them to the session buffer. Used at pause
+    /// and at stop; the live loop drains slice by slice instead so
+    /// partials stay fresh.
+    #[cfg(feature = "mic")]
+    fn drain_capture(&mut self, capture: &avoxado_audio::Capture) -> bool {
+        let mut scratch = [0.0f32; DRAIN_FRAMES];
+        let mut received = false;
+        loop {
+            let n = capture.read(&mut scratch);
+            if n == 0 {
+                return received;
+            }
+            received = true;
+            self.condition(&mut scratch[..n]);
+            self.buffer.extend_from_slice(&scratch[..n]);
         }
     }
 
@@ -669,33 +686,38 @@ fn run_loop(
     }
 }
 
-/// Drain pending capture chunks into the session buffer and emit metering.
+/// Drain buffered capture frames into the session buffer and emit
+/// metering.
 #[cfg(feature = "mic")]
 fn drain_audio(controller: &mut Controller, events: &crossbeam_channel::Sender<CoreEvent>) {
-    if controller.state != SessionState::Listening {
+    if controller.state != SessionState::Listening || controller.capture.is_none() {
         return;
     }
-    let Some(capture) = controller.capture.as_ref() else {
-        return;
-    };
-    // Take everything that is queued before touching the controller. The
-    // chunks are read through a borrow of it, and the loop body needs all of it.
-    let mut chunks = Vec::new();
-    while let Ok(chunk) = capture.chunks().try_recv() {
-        chunks.push(chunk);
-    }
-    let received = !chunks.is_empty();
-    for mut chunk in chunks {
-        controller.condition(&mut chunk);
-        controller.buffer.extend_from_slice(&chunk);
-        // Streaming engines eat audio incrementally: forward the chunk,
+    // Read ~32 ms slices until the ring is empty, so frames never sit
+    // longer than one loop iteration while a session is live. The ring
+    // read borrows the capture only inside `map_or`, leaving `controller`
+    // free for the rest of the body.
+    let mut scratch = [0.0f32; DRAIN_FRAMES];
+    let mut received = false;
+    loop {
+        let n = controller
+            .capture
+            .as_ref()
+            .map_or(0, |capture| capture.read(&mut scratch));
+        if n == 0 {
+            break;
+        }
+        received = true;
+        controller.condition(&mut scratch[..n]);
+        controller.buffer.extend_from_slice(&scratch[..n]);
+        // Streaming engines eat audio incrementally: forward the slice,
         // surface the live hypothesis, and TYPE endpoint-closed sentences
         // the moment they finalize (mid-hold segments must not wait for the
         // stop button).
         if let Some(engine) = controller.engine.as_mut()
             && engine.is_streaming()
         {
-            let out = engine.push(&chunk);
+            let out = engine.push(&scratch[..n]);
             if let Some(text) = out.partial {
                 let _ = events.send(CoreEvent::Partial { text });
             }

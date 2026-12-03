@@ -1,23 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Microphone capture via cpal, converted to the pipeline format on the
-//! callback thread. One [`Capture`] = one input device streaming f32/16k/mono
-//! chunks over a bounded channel; dropping it stops the stream (idle cost 0).
+//! callback thread. One [`Capture`] = one input device streaming
+//! f32/16k/mono frames into a lock-free ring ([`SpscRing`]); dropping it
+//! stops the stream (idle cost 0).
+//!
+//! The callback's steady state never allocates, locks or blocks: every
+//! scratch buffer it touches is reused across calls, and an overrun
+//! (consumer too slow) drops the whole chunk and counts it — surfaced by
+//! [`Capture::dropped_chunks`] and the ring-depth read.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, SizedSample, Stream, SupportedStreamConfig};
 use tracing::{debug, warn};
 
+use crate::ring::SpscRing;
 use crate::{Error, Resampler, Result, TARGET_SAMPLE_RATE, WaveformFeed, resample};
 
-/// Bounded channel capacity in chunks (~16 ms each). A full channel means
-/// the consumer stalled; we drop and count rather than stall the audio
-/// callback (level metering surfaces the drop count).
-const CHANNEL_CHUNKS: usize = 128;
+/// Ring capacity in frames (~16 ms each at 16 kHz ⇒ 128 chunks ≈ 2 s).
+/// A full ring means the consumer stalled; the push drops and counts
+/// rather than ever stalling the audio callback.
+const RING_FRAMES: usize = 128 * 16;
 
 /// List the input device names (GUI picker, `doctor`).
 pub fn input_device_names() -> Result<Vec<String>> {
@@ -34,13 +39,11 @@ pub fn input_device_names() -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// A live input stream producing pipeline-format chunks.
+/// A live input stream producing pipeline-format frames.
 pub struct Capture {
     /// Kept alive to run the stream; dropping it stops capture.
     _stream: Stream,
-    receiver: Receiver<Vec<f32>>,
-    /// Chunks dropped because the consumer stalled.
-    dropped: Arc<AtomicU64>,
+    ring: Arc<SpscRing>,
 }
 
 impl Capture {
@@ -84,14 +87,21 @@ impl Capture {
         Err(Error::NoSuchDevice(device_name.to_owned()))
     }
 
-    /// Pipeline chunks (16 kHz mono f32, ~16 ms each) — bounded channel.
-    pub fn chunks(&self) -> &Receiver<Vec<f32>> {
-        &self.receiver
+    /// Read up to `out.len()` buffered pipeline frames (16 kHz mono f32).
+    /// Returns how many frames were copied (0 = nothing buffered); the
+    /// session thread polls this, so chunks never wait for a wakeup.
+    pub fn read(&self, out: &mut [f32]) -> usize {
+        self.ring.read(out)
     }
 
-    /// How many chunks were dropped due to a stalled consumer.
+    /// Frames buffered and not yet consumed (queue-depth telemetry).
+    pub fn available(&self) -> usize {
+        self.ring.available()
+    }
+
+    /// How many chunks were dropped because the consumer stalled.
     pub fn dropped_chunks(&self) -> u64 {
-        self.dropped.load(Ordering::Relaxed)
+        self.ring.dropped()
     }
 
     fn start(device: &cpal::Device, name: &str, waveform: Option<WaveformFeed>) -> Result<Self> {
@@ -100,16 +110,11 @@ impl Capture {
             .map_err(|e| Error::Capture(busy_hint(name, &e)))?;
         debug!(device = name, ?config, "opening capture stream");
 
-        let (tx, rx) = sync_channel::<Vec<f32>>(CHANNEL_CHUNKS);
-        let dropped = Arc::new(AtomicU64::new(0));
+        let ring = Arc::new(SpscRing::new(RING_FRAMES));
         if let Some(feed) = &waveform {
             feed.clear();
         }
-        let output = CaptureOutput {
-            tx,
-            dropped: Arc::clone(&dropped),
-            waveform,
-        };
+        let output = CaptureOutput::new(Arc::clone(&ring), waveform, config.sample_rate());
 
         // Every cpal sample format converts to f32 inside the callback
         // (`build_stream` is generic over `SizedSample`); rejecting a
@@ -144,8 +149,7 @@ impl Capture {
 
         Ok(Self {
             _stream: stream,
-            receiver: rx,
-            dropped,
+            ring,
         })
     }
 }
@@ -165,17 +169,40 @@ fn busy_hint(name: &str, e: &dyn std::fmt::Display) -> String {
     }
 }
 
+/// Callback-side state. Everything is preallocated here and reused across
+/// calls, so a settled callback runs allocation-free; the ring push is
+/// the only shared write, and it never blocks.
 struct CaptureOutput {
-    tx: SyncSender<Vec<f32>>,
-    dropped: Arc<AtomicU64>,
+    ring: Arc<SpscRing>,
     waveform: Option<WaveformFeed>,
+    /// Device-rate interleaved scratch (one per callback, reused).
+    raw: Vec<f32>,
+    /// Mono scratch at the device rate.
+    mono: Vec<f32>,
+    /// Resampled output scratch (device rate ≠ 16 kHz only).
+    resampled: Vec<f32>,
+    resampler: Resampler,
 }
 
-/// Build an input stream that converts the device format inside the callback.
+impl CaptureOutput {
+    fn new(ring: Arc<SpscRing>, waveform: Option<WaveformFeed>, rate: u32) -> Self {
+        Self {
+            ring,
+            waveform,
+            raw: Vec::new(),
+            mono: Vec::new(),
+            resampled: Vec::new(),
+            resampler: Resampler::new(rate),
+        }
+    }
+}
+
+/// Build an input stream that converts the device format inside the
+/// callback and lands the pipeline frames in the ring.
 fn build_stream<T>(
     device: &cpal::Device,
     config: &SupportedStreamConfig,
-    output: CaptureOutput,
+    mut output: CaptureOutput,
 ) -> Result<Stream>
 where
     T: SizedSample + Sample,
@@ -183,30 +210,35 @@ where
 {
     let rate = config.sample_rate();
     let channels = config.channels();
-    let mut resampler = Resampler::new(rate);
 
     let err_fn = move |error| warn!(%error, "capture stream error");
     let stream = device
         .build_input_stream(
             (*config).into(),
             move |samples: &[T], _info| {
-                // Convert → mixdown → resample in one pass per callback.
-                let f32s: Vec<f32> = samples.iter().map(|s| s.to_sample::<f32>()).collect();
-                let mono = resample::to_mono(&f32s, channels);
+                // Convert → mixdown → resample in one pass per callback,
+                // reusing the scratch buffers (steady state: no alloc).
+                output.raw.clear();
+                output
+                    .raw
+                    .extend(samples.iter().map(|s| s.to_sample::<f32>()));
+                resample::to_mono_into(&output.raw, channels, &mut output.mono);
                 let chunk = if rate == TARGET_SAMPLE_RATE {
-                    mono
+                    &output.mono
                 } else {
-                    resampler.push(&mono)
+                    output
+                        .resampler
+                        .push_into(&output.mono, &mut output.resampled);
+                    &output.resampled
                 };
                 if chunk.is_empty() {
                     return;
                 }
                 if let Some(feed) = &output.waveform {
-                    feed.publish(&chunk);
+                    feed.publish(chunk);
                 }
-                if output.tx.try_send(chunk).is_err() {
-                    output.dropped.fetch_add(1, Ordering::Relaxed);
-                }
+                // Drop-and-count on overrun lives inside the ring push.
+                let _ = output.ring.push(chunk);
             },
             err_fn,
             Some(Duration::from_millis(500)),

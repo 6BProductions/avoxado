@@ -13,14 +13,18 @@ fn probe(name: &str, seconds: u64) {
         Ok(capture) => {
             let deadline = Instant::now() + Duration::from_secs(seconds);
             let mut peak = 0.0f32;
-            let mut chunks = 0u32;
+            let mut frames = 0u32;
+            let mut scratch = vec![0.0f32; 512]; // ~32 ms slices
             while Instant::now() < deadline {
-                if let Ok(chunk) = capture.chunks().recv_timeout(Duration::from_millis(100)) {
-                    peak = peak.max(chunk.iter().fold(0.0f32, |m, s| m.max(s.abs())));
-                    chunks += 1;
+                let n = capture.read(&mut scratch);
+                if n > 0 {
+                    peak = peak.max(scratch[..n].iter().fold(0.0f32, |m, s| m.max(s.abs())));
+                    frames += n as u32;
+                } else {
+                    std::thread::sleep(Duration::from_millis(10));
                 }
             }
-            println!("{name:<45} peak={peak:.4} chunks={chunks}");
+            println!("{name:<45} peak={peak:.4} frames={frames}");
         }
         Err(e) => println!("{name:<45} FAILED: {e}"),
     }

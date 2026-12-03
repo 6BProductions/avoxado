@@ -18,6 +18,8 @@ pub mod capture;
 #[cfg(all(feature = "mic", target_os = "macos"))]
 mod macos;
 pub mod resample;
+#[cfg(feature = "mic")]
+mod ring;
 pub mod wav;
 #[cfg(feature = "mic")]
 mod waveform;
