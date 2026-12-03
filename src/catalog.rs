@@ -1143,18 +1143,42 @@ mod tests {
         );
     }
 
+    /// The shipped `punct-en` weights have no license at their source
+    /// (no LICENSE file, no HF tag — verified 2026-12-03). Unclear
+    /// status means excluded: this guard keeps an unlicensed model out
+    /// of the catalog. Existing local installs keep working; a return
+    /// needs a source with an actual license.
     #[test]
-    fn punctuation_lane_is_english_only_auxiliary() {
+    fn unlicensed_punct_model_stays_excluded() {
         let catalog = catalog();
-        let punct = catalog.iter().find(|e| e.id == "punct-en").unwrap();
-        assert_eq!(punct.role, Role::Punctuate);
-        assert_eq!(punct.languages, vec!["en".to_owned()]);
-        assert_eq!(punct.license, "apache-2.0");
-        // Auxiliary tools install OUTSIDE the watched registry tree: the
-        // drop-in registry must never list a punctuation model as an
-        // engine model.
-        let dest = punct.dest_dir(Path::new("/models"));
-        assert!(dest.starts_with("/models/.punct/"), "dest = {dest:?}");
+        assert!(
+            catalog.iter().all(|e| e.id != "punct-en"),
+            "punct-en has no license at source — do not re-add it"
+        );
+        // The auxiliary-install mechanics stay covered by the VAD (the
+        // other hidden-dir role): auxiliary tools install OUTSIDE the
+        // watched registry tree.
+        let vad = catalog
+            .iter()
+            .find(|e| e.id == "vad-silero")
+            .unwrap_or_else(|| panic!("vad-silero entry missing"));
+        let dest = vad.dest_dir(Path::new("/models"));
+        assert!(dest.starts_with("/models/.vad/"), "dest = {dest:?}");
+    }
+
+    /// The large whisper weights are Apache-2.0 (HF tags verified
+    /// 2026-12-03; openai/whisper's README blanket MIT claim is wrong
+    /// for them) — the catalog must not carry the stale `mit` labels.
+    #[test]
+    fn large_whisper_weights_are_labeled_apache() {
+        let catalog = catalog();
+        for id in ["large-v3", "large-v2"] {
+            let entry = catalog
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap_or_else(|| panic!("{id} missing"));
+            assert_eq!(entry.license, "apache-2.0", "{id}");
+        }
     }
 
     #[test]

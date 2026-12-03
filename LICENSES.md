@@ -34,7 +34,7 @@ Legend: **Shipped** = already in `assets/catalog.json` or the binary;
 |---|---|---|---|---|
 | whisper.cpp | MIT | `v1.9.6` | Shipped (static, via whisper-rs) | `models/` README carries no license text of its own — GGML conversions inherit the upstream weights' license per model |
 | whisper-rs | Unlicense | `0.16.0` (crates.io; repo on Codeberg) | Shipped | Compiles vendored whisper.cpp (MIT) from a submodule; MIT notice already carried by the notices pipeline |
-| sherpa-onnx | Apache-2.0 | crate `2.0.2` in-tree; upstream `v2.0.3` | Shipped (prebuilt shared lib via `scripts/fetch-sherpa-onnx.sh`) | ⚠ Build downloads prebuilt **onnxruntime 1.28.2** from `csukuangfj/onnxruntime-libs`, which ships **no license file**. Upstream onnxruntime is MIT (verified via PyPI package metadata; GitHub fetch paths failed from the verifier). **Action:** add the upstream onnxruntime MIT notice text to `assets/licenses/` and THIRD-PARTY-NOTICES coverage — we redistribute those shared libraries |
+| sherpa-onnx | Apache-2.0 | crate `2.0.2` in-tree; upstream `v2.0.3` | Shipped (prebuilt shared lib via `scripts/fetch-sherpa-onnx.sh`) | The build downloads prebuilt **onnxruntime 1.28.2** from `csukuangfj/onnxruntime-libs`, which ships no license file. Upstream onnxruntime is MIT (verified via PyPI package metadata). **Done 2026-12-03:** the upstream MIT notice now lives at `assets/licenses/onnxruntime.txt`, referenced here — we redistribute those shared libraries |
 | onnxruntime | MIT (PyPI metadata) | `1.32.0` on PyPI | Bundled inside sherpa libs | See row above; GitHub routes 404'd during verification — record PyPI as source |
 | faster-whisper | MIT | `v1.2.1` | Optional sidecar | Pulls ctranslate2 + onnxruntime + tokenizers at runtime — Python process, stays outside the binary |
 | CTranslate2 | MIT | `v4.9.1` | Optional sidecar | — |
@@ -50,18 +50,18 @@ Legend: **Shipped** = already in `assets/catalog.json` or the binary;
 | Model | Weights license (HF tag / card) | Pin (verified 2026-12-03) | Use | Notes & gotchas |
 |---|---|---|---|---|
 | Whisper `large-v3-turbo` | **MIT** | sha `41f01f3f` | Shipped (GGML) | `gated: false` |
-| Whisper `large-v3` | **Apache-2.0** | sha `06f233fe` | Shipped (GGML) | ⚠ openai/whisper README claims MIT blanketly; the HF tag is Apache-2.0 — the tag wins. **Action: shipped catalog labels `large-v3` and `large-v2` `license: mit` — `large-v3` is wrong (apache-2.0), `large-v2` unverified → verify and fix both fields** |
-| Whisper `large-v2` | Unverified (likely Apache-2.0, same series as large-v3) | — | Shipped (GGML) | Fix with the row above after one API check |
+| Whisper `large-v3` | **Apache-2.0** | sha `06f233fe` | Shipped (GGML) | ⚠ openai/whisper README claims MIT blanketly; the HF tag is Apache-2.0 — the tag wins. Catalog relabeled 2026-12-03 (regression test `large_whisper_weights_are_labeled_apache`) |
+| Whisper `large-v2` | **Apache-2.0** | sha `ae464276` | Shipped (GGML) | Verified via HF API 2026-12-03; catalog relabeled with large-v3 |
 | distil-whisper `distil-large-v3` | MIT | sha `8d451f7d` | Planned (batch lane) | Code repo moved to `huggingface/distil-whisper` (old `distil-whisper` org 404s); `gated: false` |
 | distil-whisper `distil-small.en` | MIT | sha `9e4a67ca` | Planned | — |
 | Streaming Zipformer EN (`sherpa-onnx-streaming-zipformer-en-2023-06-26`) | Apache-2.0 | sha `672fbf1` | **Shipped** (`zipformer-live-en`) — Tier A engine | Trained in icefall (Apache-2.0). The older `k2fsa-Zipformer-streaming-ASR-2023-05-25` repo is gone — never cite it |
 | Streaming Zipformer multi zh-hans (`...multi-zh-hans-2023-12-12`) | Apache-2.0 | sha `ac54a23` | Planned (CJK Tier A) | There is **no** multilingual 2023-06-26 model — docs confirm EN-only |
-| Kroko streaming fr/de/es (`...zipformer-{fr,de,es}-kroko-2025-08-06`) | Declared **CC-BY-SA** in catalog — *unverified by us* | unpinned | Shipped (`zipformer-live-{fr,de,es}`) | **Action: verify LICENSE at the pinned repo before relying**; CC-BY-SA on weights = data copyleft (binds weight derivatives, not Avoxado's code) — acceptable with attribution carried on the model card |
+| Kroko streaming fr/de/es (`...zipformer-{fr,de,es}-kroko-2025-08-06`) | **CC-BY-SA (verified via chain)** — export README has no license file; it points at `Banafo/Kroko-ASR`, which states "Apache-2.0 engine. Models licensed separately (CC-BY-SA community or commercial OEM)" (verified 2026-12-03) | export repo exists, files unpinned at source | Shipped (`zipformer-live-{fr,de,es}`) | CC-BY-SA on weights = data copyleft (binds weight derivatives, not Avoxado's code); attribution carried on the model card blurb ✓. Commercial OEM licensing exists upstream if the project ever needs it |
 | Silero VAD (`silero_vad.onnx`) | **MIT** (whole repo incl. ONNX) | master @ `446da2a`, tag `v6.3` | Planned (M2 `Segmenter`) | Premise inverted vs. common belief: `silero-vad` has been MIT since repo creation (2020); the **older** `silero-models` repo is CC-BY-NC-SA — never mix assets from there. Maintainer confirmed ONNX = MIT (issue #816, 2026-10-25) |
 | Paraformer-large (zh) | Apache-2.0 (ModelScope field) | unpinned (ModelScope API) | Planned (zh finals) | HF export `csukuangfj/sherpa-onnx-paraformer-zh-2023-03-28` is tagged `mit` — inconsistent with upstream; treat upstream as authoritative |
 | SenseVoice-Small | Code MIT; **weights: FunASR Model License v1.1** (custom, non-OSI) | HF sha `3847d57` | **Shipped** (`sensevoice`) | No non-commercial clause (commercial use allowed per official clarification), but: attribution + model-name retention (§2.2), Alibaba copyright, termination clauses. **Accepted with flags:** keep attribution + name on the model card; do not strip model identity |
 | CT-Transformer punctuation (zh-cn) | Apache-2.0 (ModelScope) | unpinned (ModelScope API) | Attribution chain for shipped `punct-en` | en-en ModelScope model delisted (404); `csukuangfj/sherpa-onnx-punct-ct-transformer-en` removed (401); live zh-en mirror has **no license metadata** — cite upstream zh-cn Apache-2.0 + FunASR MIT |
-| `punct-en` (`lorneluo/sherpa-onnx-online-punct-en-2024-08-06`) | Declared apache-2.0 in catalog — *unverified by us* | unpinned | **Shipped** | **Action: verify LICENSE/model card at this repo at adoption pin** |
+| `punct-en` (`lorneluo/sherpa-onnx-online-punct-en-2024-08-06`) | **NONE FOUND** — repo has no LICENSE file and no HF tag (verified 2026-12-03: tree lists only `.gitattributes`, `bpe.vocab`, `model.int8.onnx`) | git sha `aad05f2d` | **EXCLUDED** (was Shipped) | Unclear status means excluded, per the standing rule. Removed from the catalog with a regression test (`unlicensed_punct_model_stays_excluded`). Existing local installs keep working; restoration needs a source with an actual license (candidates: the zh-en CT-Transformer mirror also lacks tags; the ModelScope zh-cn upstream is Apache-2.0 — an owner decision on the attribution chain) |
 | Parakeet TDT 0.6b v2 | CC-BY-4.0 | sha `c00e3877` | Planned (Tier B refine) | Card: commercial use explicitly allowed; only boilerplate ethics language |
 | Parakeet TDT 0.6b v3 | CC-BY-4.0 | sha `541d1f99` | Planned | `parakeet-tdt-0.6b-en` **does not exist** — v2/v3 are the English models |
 | sherpa-onnx Parakeet exports (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2` + int8/fp16) | cc-by-4.0 (mirrors NVIDIA tag) | sha `4d60403` | Planned (ONNX route for refine) | Export repos mirror the NVIDIA weight tag |
@@ -91,18 +91,23 @@ downloads cross-checked against the HF API.
 
 Open actions from this matrix:
 
-1. **Catalog license-field fixes:** `large-v3` → `apache-2.0`;
-   `large-v2` → verify then fix; (`large-v3-turbo` stays `mit`).
-2. **onnxruntime MIT notice text** into `assets/licenses/` (we ship the
-   sherpa shared libraries that bundle it; the repack ships no license).
-3. **Verify at adoption:** `lorneluo/sherpa-onnx-online-punct-en-2024-08-06`
-   (shipped `punct-en`) and the three Kroko streaming repos — fetch the
-   actual LICENSE/model card at the pinned commit before depending on the
-   declared tags.
-4. **Moonshine (resolved 2026-12-03):** adopted, English models only;
+1. ~~Catalog license-field fixes~~ **Done 2026-12-03**: `large-v3` and
+   `large-v2` relabeled `apache-2.0` (both verified via the HF API);
+   `large-v3-turbo` confirmed `mit`.
+2. ~~onnxruntime MIT notice~~ **Done 2026-12-03**:
+   `assets/licenses/onnxruntime.txt`.
+3. ~~Verify at adoption~~ **Done 2026-12-03**: Kroko fr/de/es confirmed
+   CC-BY-SA via the Banafo upstream chain; `punct-en` has **no license
+   at source** and was removed from the catalog (regression-tested).
+4. ~~Moonshine~~ **Resolved 2026-12-03**: adopted, English models only;
    see the §2 row for the scope guards that keep the legacy
    non-commercial non-English exports out of the catalog.
 5. Every future catalog entry re-verifies its `license` field against
    the pinned source at addition time — the catalog self-validation test
    is extended to refuse an entry whose license id is absent from the
    matrix above.
+6. **Punctuation replacement (decision needed):** the punctuation
+   feature's download path is suspended until a licensed English model
+   is pinned — candidates are the zh-en CT-Transformer mirror (no tags;
+   upstream ModelScope zh-cn is Apache-2.0) or an owner-approved
+   attribution-chain decision. Existing local installs are unaffected.
