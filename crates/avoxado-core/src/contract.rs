@@ -195,6 +195,24 @@ pub trait Typer: Send {
 
     /// Tap a synthetic key (used by phrasebook edits such as delete-last).
     fn tap(&mut self, key: SynthKey) -> Result<()>;
+
+    /// Rewrite the tail behind the caret: delete `backspaces` grapheme
+    /// clusters, then type `insert`. The default emits raw backspaces —
+    /// the Tier-3 semantics of ADR-0001 — which is correct for plain
+    /// text fields; platforms with a better tier (select-and-replace,
+    /// native text services) override this.
+    ///
+    /// Only called for text this process injected (the draft planner's
+    /// revision blast radius), never across a human-keystroke boundary.
+    fn revise(&mut self, backspaces: usize, insert: &str) -> Result<()> {
+        for _ in 0..backspaces {
+            self.tap(SynthKey::Backspace)?;
+        }
+        if !insert.is_empty() {
+            self.type_text(insert)?;
+        }
+        Ok(())
+    }
 }
 
 /// Session lifecycle states; the controller state machine arrives in P3.
@@ -301,6 +319,37 @@ pub enum ControllerCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The default `revise` degrades to Tier 3: one backspace per
+    /// grapheme cluster (multibyte included), then the insertion.
+    #[test]
+    fn revise_defaults_to_backspace_and_retype() {
+        #[derive(Default)]
+        struct Recording {
+            taps: usize,
+            typed: Vec<String>,
+        }
+        impl Typer for Recording {
+            fn type_text(&mut self, text: &str) -> Result<()> {
+                self.typed.push(text.to_owned());
+                Ok(())
+            }
+            fn tap(&mut self, key: SynthKey) -> Result<()> {
+                assert_eq!(key, SynthKey::Backspace);
+                self.taps += 1;
+                Ok(())
+            }
+        }
+
+        let mut typer = Recording::default();
+        typer.revise(3, "world").unwrap();
+        assert_eq!(typer.taps, 3);
+        assert_eq!(typer.typed, ["world"]);
+        // Zero backspaces + empty insert is a no-op (no spurious keys).
+        typer.revise(0, "").unwrap();
+        assert_eq!(typer.taps, 3);
+        assert!(typer.typed.len() == 1);
+    }
 
     /// The controller holds `Box<dyn Transcriber>` (and friends) behind an
     /// `ArcSwap` — this only compiles while all traits stay object-safe.

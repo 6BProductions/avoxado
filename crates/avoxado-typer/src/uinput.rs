@@ -84,16 +84,69 @@ impl UinputTyper {
     }
 
     /// Paste via clipboard + synthetic Ctrl+V (unicode-safe,
-    /// layout-independent).
+    /// layout-independent). The user's clipboard is saved first and
+    /// restored after a settle delay — the target reads the clipboard
+    /// when the paste lands, so the restore must wait for it.
     fn paste(&mut self, text: &str) -> Result<()> {
+        let saved = read_clipboard();
         set_clipboard(text)?;
-        self.emit_all(&[
+        let result = self.emit_all(&[
             key_event(keymap::CTRL, 1),
             key_event(keymap::V, 1),
             key_event(keymap::V, 0),
             key_event(keymap::CTRL, 0),
-        ])
+        ]);
+        if let Some(saved) = saved {
+            restore_clipboard_later(saved);
+        }
+        result
     }
+}
+
+/// Read the clipboard through the same backend chain [`set_clipboard`]
+/// uses. `None` = nothing readable (or no backend): the restore is then
+/// skipped rather than clobbering with an empty string.
+fn read_clipboard() -> Option<String> {
+    let tools: &[&str] = &["wl-paste", "xclip", "xsel"];
+    for tool in tools {
+        if which(tool).is_none() {
+            continue;
+        }
+        let mut command = std::process::Command::new(tool);
+        command.stdin(std::process::Stdio::null());
+        match *tool {
+            "wl-paste" => {
+                command.arg("--no-newline");
+            }
+            "xclip" => {
+                command.args(["-selection", "clipboard", "-o"]);
+            }
+            "xsel" => {
+                command.args(["-p", "-o"]);
+            }
+            _ => unreachable!("tool list is static"),
+        }
+        if let Ok(output) = command.output()
+            && output.status.success()
+        {
+            return Some(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+    }
+    None
+}
+
+/// Restore the user's clipboard once the paste has been consumed. The
+/// delay is a compromise: too short and the target may still be reading,
+/// too long and the user copies something else meanwhile. 350 ms covers
+/// every paste consumer we know of; a clipboard manager that snapshots
+/// faster than that keeps the dictation text, which is the lesser evil.
+fn restore_clipboard_later(saved: String) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        if let Err(e) = set_clipboard(&saved) {
+            tracing::warn!(error = %e, "could not restore the clipboard after paste");
+        }
+    });
 }
 
 /// Put text on the system clipboard. Backends are tried in order —

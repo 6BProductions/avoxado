@@ -22,7 +22,9 @@ pub mod plugin;
 pub mod plugin_external;
 pub mod plugin_settings;
 
-pub use config::{Config, Overrides, PhrasebookCfg, Trigger, TriggerMode, TyperChoice};
+pub use config::{
+    Config, ContinuousCfg, Overrides, PhrasebookCfg, Trigger, TriggerMode, TyperChoice,
+};
 pub use contract::{
     ControllerCommand, CoreEvent, Hypothesis, ModelInfo, ModelKind, SegEvent, Segmenter,
     SessionState, StreamCaps, StreamingBackend, SynthKey, Transcriber, Transcript, Typer,

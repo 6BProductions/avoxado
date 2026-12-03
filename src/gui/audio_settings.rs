@@ -344,6 +344,11 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             app.vad_sensitivity,
             &mut app.vad_sensitivity,
         );
+        if ui.input(|input| input.pointer.any_released()) {
+            // The dropdown mutated the value this frame: persist and
+            // retune the live VAD.
+            app.apply_vad_settings();
+        }
         ui.add_space(4.0);
         let vad_desc = match app.vad_sensitivity {
             1 => {
@@ -387,6 +392,7 @@ pub fn draw(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                     let is_sel = (app.silence_timeout_sec - val).abs() < 0.05;
                     if widgets::dropdown_item(ui, is_sel, label).clicked() {
                         app.silence_timeout_sec = *val;
+                        app.apply_vad_settings();
                     }
                 }
             });
