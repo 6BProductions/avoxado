@@ -9,6 +9,9 @@ license.workspace = true
 [dependencies]
 avoxado-core.workspace = true
 thiserror.workspace = true
+# Cluster counting for the tier overrides (Windows T2's Shift+Left
+# cadence, the Linux default's backspace count).
+unicode-segmentation = "1.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev.workspace = true
@@ -22,6 +25,8 @@ windows-sys.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-graphics.workspace = true
+# CFString/CFRange for the AX selected-text tier.
+objc2-core-foundation.workspace = true
 
 [lints]
 workspace = true

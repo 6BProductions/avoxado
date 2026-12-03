@@ -31,6 +31,7 @@ pub use contract::{
 };
 pub use error::{Error, Result};
 pub use paths::{Paths, expand_tilde, socket_in};
+pub use platform::{InjectionGuard, begin_injection, injection_active};
 pub use plugin::{AudioProcessor, Entitlements, PluginId, PluginManifest, TextProcessor};
 pub use plugin_external::{
     BrokenPlugin, Discovered, ExternalManifest, Provides, SettingKind, SettingSpec, SettingValue,

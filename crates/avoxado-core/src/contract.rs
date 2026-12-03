@@ -196,16 +196,22 @@ pub trait Typer: Send {
     /// Tap a synthetic key (used by phrasebook edits such as delete-last).
     fn tap(&mut self, key: SynthKey) -> Result<()>;
 
-    /// Rewrite the tail behind the caret: delete `backspaces` grapheme
-    /// clusters, then type `insert`. The default emits raw backspaces —
-    /// the Tier-3 semantics of ADR-0001 — which is correct for plain
-    /// text fields; platforms with a better tier (select-and-replace,
-    /// native text services) override this.
+    /// Rewrite the tail behind the caret: delete `delete_tail` (the text
+    /// this process injected as the revisable tail), then type `insert`.
+    ///
+    /// The default emits one backspace per grapheme cluster — the
+    /// Tier-3 semantics of ADR-0001, correct for cluster-aware text
+    /// fields. Platforms with better tiers override it: select-and-
+    /// replace (Windows T2) needs the text only as a length, and native
+    /// text services (macOS T1) need its UTF-16 length for the range
+    /// arithmetic — which is why the tail travels as text, never as a
+    /// bare count.
     ///
     /// Only called for text this process injected (the draft planner's
     /// revision blast radius), never across a human-keystroke boundary.
-    fn revise(&mut self, backspaces: usize, insert: &str) -> Result<()> {
-        for _ in 0..backspaces {
+    fn revise(&mut self, delete_tail: &str, insert: &str) -> Result<()> {
+        let clusters = unicode_segmentation::UnicodeSegmentation::graphemes(delete_tail, true);
+        for _ in clusters {
             self.tap(SynthKey::Backspace)?;
         }
         if !insert.is_empty() {
@@ -342,13 +348,17 @@ mod tests {
         }
 
         let mut typer = Recording::default();
-        typer.revise(3, "world").unwrap();
+        typer.revise("abc", "world").unwrap();
         assert_eq!(typer.taps, 3);
         assert_eq!(typer.typed, ["world"]);
-        // Zero backspaces + empty insert is a no-op (no spurious keys).
-        typer.revise(0, "").unwrap();
-        assert_eq!(typer.taps, 3);
-        assert!(typer.typed.len() == 1);
+        // A multibyte tail still counts clusters, not bytes or chars.
+        typer.revise("你好", "!").unwrap();
+        assert_eq!(typer.taps, 5);
+        assert_eq!(typer.typed, ["world", "!"]);
+        // Empty tail and insert is a no-op (no spurious keys).
+        typer.revise("", "").unwrap();
+        assert_eq!(typer.taps, 5);
+        assert!(typer.typed.len() == 2);
     }
 
     /// The controller holds `Box<dyn Transcriber>` (and friends) behind an

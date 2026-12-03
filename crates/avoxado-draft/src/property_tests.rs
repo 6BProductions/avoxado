@@ -13,6 +13,10 @@
 //! The alphabet deliberately mixes ASCII, CJK, combining marks and emoji
 //! so byte-vs-grapheme bugs cannot hide.
 
+// Strategy setup is the only unwrap/expect user here; the property
+// bodies assert through proptest macros.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use crate::{RevisionPlanner, Stats, Step, grapheme_count, split_graphemes_at};
 use proptest::prelude::*;
 
@@ -37,7 +41,12 @@ fn stream_strategy() -> impl Strategy<Value = Vec<String>> {
 fn apply(target: &mut String, step: &Step) {
     match step {
         Step::Steady => {}
-        Step::Revise { backspaces, insert } | Step::Finalize { backspaces, insert } => {
+        Step::Revise {
+            backspaces, insert, ..
+        }
+        | Step::Finalize {
+            backspaces, insert, ..
+        } => {
             let keep = grapheme_count(target) - (*backspaces).min(grapheme_count(target));
             let (head, _) = split_graphemes_at(target, keep);
             *target = head.to_owned();

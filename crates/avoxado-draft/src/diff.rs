@@ -20,8 +20,13 @@ pub enum Step {
     Steady,
     /// Rewrite the revisable tail in place.
     Revise {
-        /// Grapheme clusters to delete behind the caret.
+        /// Grapheme clusters to delete behind the caret (Tier-3
+        /// backspace count; also the flicker metric's unit).
         backspaces: usize,
+        /// The tail text being replaced — platform tiers convert it to
+        /// their own unit (UTF-16 lengths on macOS T1) without
+        /// re-deriving it.
+        delete: String,
         /// Text to type after the deletions.
         insert: String,
     },
@@ -35,6 +40,8 @@ pub enum Step {
     Finalize {
         /// Grapheme clusters of the old tail to delete.
         backspaces: usize,
+        /// The old tail text being replaced.
+        delete: String,
         /// The final text to type in its place.
         insert: String,
     },
@@ -191,9 +198,13 @@ impl RevisionPlanner {
         }
         // Minimal rewrite of old tail → final, then freeze.
         let common = common_grapheme_prefix_len(&old_tail, final_text);
+        let backspaces = grapheme_count(&old_tail) - common;
+        let delete = crate::split_graphemes_at(&old_tail, common).1.to_owned();
+        let insert = crate::split_graphemes_at(final_text, common).1.to_owned();
         Step::Finalize {
-            backspaces: grapheme_count(&old_tail) - common,
-            insert: crate::split_graphemes_at(final_text, common).1.to_owned(),
+            backspaces,
+            delete,
+            insert,
         }
     }
 
@@ -239,7 +250,14 @@ impl RevisionPlanner {
         self.stats.revisions += 1;
         self.stats.deleted += backspaces as u64;
         self.stats.typed += grapheme_count(&insert) as u64;
-        Some(Step::Revise { backspaces, insert })
+        // `delete` is the divergent suffix, not the whole old tail: the
+        // shared prefix stays in the target untouched.
+        let delete = crate::split_graphemes_at(&old, common).1.to_owned();
+        Some(Step::Revise {
+            backspaces,
+            delete,
+            insert,
+        })
     }
 
     /// Grow the committed prefix and its counter.
@@ -263,21 +281,6 @@ mod tests {
 
     use super::*;
 
-    /// Applying a Revise step to a target string, the way an injector
-    /// would (delete N clusters behind the caret, then type).
-    fn apply(target: &mut String, step: &Step) {
-        match step {
-            Step::Steady => {}
-            Step::Revise { backspaces, insert } | Step::Finalize { backspaces, insert } => {
-                let keep = grapheme_count(target) - backspaces;
-                let (head, _) = crate::split_graphemes_at(target, keep);
-                *target = head.to_owned();
-                target.push_str(insert);
-            }
-            Step::Commit => {}
-        }
-    }
-
     #[test]
     fn first_observation_types_the_whole_tail() {
         let mut planner = RevisionPlanner::new();
@@ -286,7 +289,8 @@ mod tests {
             step,
             Step::Revise {
                 backspaces: 0,
-                insert: "hello".to_owned()
+                delete: "".to_owned(),
+                insert: "hello".to_owned(),
             }
         );
         assert_eq!(planner.tail(), "hello");
@@ -302,7 +306,8 @@ mod tests {
             step,
             Step::Revise {
                 backspaces: 0,
-                insert: "ld".to_owned()
+                delete: "".to_owned(),
+                insert: "ld".to_owned(),
             }
         );
     }
@@ -312,12 +317,14 @@ mod tests {
         let mut planner = RevisionPlanner::new();
         planner.observe("hello worle");
         let step = planner.observe("hello world");
-        // "e" → "d": one deletion, one insertion.
+        // "e" → "d": one deletion, one insertion — `delete` names the
+        // divergent suffix the platform tier replaces.
         assert_eq!(
             step,
             Step::Revise {
                 backspaces: 1,
-                insert: "d".to_owned()
+                delete: "e".to_owned(),
+                insert: "d".to_owned(),
             }
         );
     }
@@ -335,7 +342,10 @@ mod tests {
         planner.observe("hello wor");
         let step = planner.finalize("Hello, world.");
         // Rewrites the tail to the refined final, then commits it.
-        let Step::Finalize { backspaces, insert } = step else {
+        let Step::Finalize {
+            backspaces, insert, ..
+        } = step
+        else {
             panic!("expected Finalize, got {step:?}");
         };
         assert_eq!(backspaces, 9);
@@ -348,7 +358,8 @@ mod tests {
             step,
             Step::Revise {
                 backspaces: 0,
-                insert: "next part".to_owned()
+                delete: "".to_owned(),
+                insert: "next part".to_owned(),
             }
         );
     }
@@ -375,7 +386,8 @@ mod tests {
             planner.observe("hello world"),
             Step::Revise {
                 backspaces: 0,
-                insert: "ld".to_owned()
+                delete: "".to_owned(),
+                insert: "ld".to_owned(),
             }
         );
     }

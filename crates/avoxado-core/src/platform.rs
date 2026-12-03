@@ -7,6 +7,43 @@
 //! dependency tree (`directories` → `dirs-sys` → `option-ext`).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// True while Avoxado is injecting synthetic input (SendInput on
+/// Windows, CGEvent posts on macOS). The Windows/macOS activity
+/// watchers consult this so Avoxado's own revise/commit events never
+/// count as human typing — Linux needs no flag (its evdev watcher
+/// filters the virtual device by name, which is airtight).
+static INJECTION_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Marks synthetic input as ours for the guard's lifetime. Hold the
+/// guard across the whole injection, then let it drop: clearing waits
+/// one watcher tick so an event already in flight is not misread as
+/// human input by the next poll.
+#[must_use = "the suppression ends when the guard drops"]
+pub struct InjectionGuard;
+
+/// Begin suppression of the human-input watchers.
+pub fn begin_injection() -> InjectionGuard {
+    INJECTION_ACTIVE.store(true, Ordering::Release);
+    InjectionGuard
+}
+
+impl Drop for InjectionGuard {
+    fn drop(&mut self) {
+        // One watcher tick (both platforms poll at ≤20 ms) so events
+        // already delivered to the OS queue are consumed while the
+        // suppression is still up.
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        INJECTION_ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+/// Are we inside an injection window? The platform activity watchers
+/// skip their whole poll when this is true.
+pub fn injection_active() -> bool {
+    INJECTION_ACTIVE.load(Ordering::Acquire)
+}
 
 /// Application directory name under the platform homes.
 const APP_DIR: &str = "avoxado";

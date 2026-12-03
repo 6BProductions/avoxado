@@ -581,6 +581,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "toml 0.8.23",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -668,9 +669,11 @@ dependencies = [
  "avoxado-core",
  "clipboard-win",
  "evdev",
+ "objc2-core-foundation",
  "objc2-core-graphics",
  "thiserror 2.0.21",
  "tracing",
+ "unicode-segmentation",
  "windows-sys 0.61.2",
 ]
 

@@ -196,6 +196,45 @@ fn registration_error(code: u32, hotkey: &HotKey) -> Error {
     }
 }
 
+/// Human-input watcher for Windows: a 20 ms `GetAsyncKeyState` scan
+/// over the whole virtual-key space — keyboard keys and mouse buttons
+/// (a click into another window is the realistic focus-change signal).
+///
+/// Avoxado's own synthetic input is skipped via the injection
+/// suppression flag (Linux filters by device instead, which is
+/// airtight; here the flag is best-effort: events landing in the tiny
+/// window around a suppress-guard boundary could surface as a false
+/// yield — the consequence is one frozen tail, never lost text).
+pub fn spawn_activity_watcher(sender: Sender<TriggerEvent>) -> Result<Watcher> {
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_stop = std::sync::Arc::clone(&stop);
+    let worker = std::thread::Builder::new()
+        .name("avoxado-activity".to_owned())
+        .spawn(move || {
+            // Previously-down snapshot for edge detection (a press is
+            // the up→down transition; auto-repeat never re-presses).
+            // Index 0 is unused: virtual-key code 0 does not exist.
+            let mut prev_down = [false; 256];
+            for (code, prev) in prev_down.iter_mut().enumerate().skip(1) {
+                *prev = key_down(code as u16);
+            }
+            while !worker_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if !avoxado_core::injection_active() {
+                    for (code, prev) in prev_down.iter_mut().enumerate().skip(1) {
+                        let down = key_down(code as u16);
+                        if down && !*prev {
+                            let _ = sender.try_send(TriggerEvent { pressed: true });
+                        }
+                        *prev = down;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        })
+        .map_err(|error| Error::Unavailable(error.to_string()))?;
+    Ok(polling::Watcher::from_parts(stop, worker))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -231,12 +270,4 @@ mod tests {
             "Ctrl + Alt + D is already in use by another app. Choose a different key."
         );
     }
-}
-
-/// Human-input watcher: arrives with the Windows revision tier (PR-7).
-/// Until then revision stays off and sessions run append-only.
-pub fn spawn_activity_watcher(_sender: Sender<TriggerEvent>) -> Result<Watcher> {
-    Err(Error::Unavailable(
-        "the Windows activity watcher has not landed yet".to_owned(),
-    ))
 }
