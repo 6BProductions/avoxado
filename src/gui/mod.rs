@@ -296,6 +296,13 @@ pub struct App {
     /// revisable tail (dimmed), from `PartialDraft` events.
     draft_stable: Option<String>,
     draft_tentative: Option<String>,
+    /// This machine's accelerator profile (probed once, cached).
+    machine: crate::catalog::MachineProfile,
+    /// Catalog index awaiting a "download anyway" confirmation after an
+    /// advisory requirement check (see ADR §6.5 of the design doc).
+    download_confirm: Option<usize>,
+    /// Open hardware-requirement modal (hard-gated download).
+    hw_modal: Option<crate::catalog::Requirements>,
     /// Press-to-talk press timestamp on the hero button (click vs hold).
 
     // --- plug-ins ---
@@ -438,6 +445,9 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         sort_newest_first: true,
         history_search: String::new(),
         confirm_clear_history: false,
+        machine: crate::hwprobe::probe(),
+        download_confirm: None,
+        hw_modal: None,
         arm_delete: None,
         pending_delete: None,
         session_error: None,
@@ -893,6 +903,10 @@ impl eframe::App for App {
         if self.confirm_clear_history {
             let theme = self.theme;
             history::draw_clear_confirmation(self, ui.ctx(), &theme);
+        }
+        if let Some(requirements) = self.hw_modal.clone() {
+            let theme = self.theme;
+            models::draw_requirements_modal(self, ui.ctx(), &theme, &requirements);
         }
         // The repaint request MUST come from ui() (the last thing eframe
         // sees before idling): from logic() it is consumed by the
@@ -1429,9 +1443,10 @@ impl App {
             text: pipeline.text,
         });
         // The VAD rides along: endpoints + decode gating when installed.
-        self.session.send(Command::SetSegmenter(crate::session::load_vad(
-            &self.config_paths.models_dir,
-        )));
+        self.session
+            .send(Command::SetSegmenter(crate::session::load_vad(
+                &self.config_paths.models_dir,
+            )));
     }
 
     /// A plug-in setting changed on the Plug-ins tab: remember it, and

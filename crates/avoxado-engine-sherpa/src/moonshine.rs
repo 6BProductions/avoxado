@@ -104,9 +104,7 @@ impl Transcriber for MoonshineTranscriber {
         stream.accept_waveform(16_000, &self.buffer);
         self.recognizer.decode(&stream);
         self.buffer.clear();
-        let text = crate::strip_markers(
-            &stream.get_result().map(|r| r.text).unwrap_or_default(),
-        );
+        let text = crate::strip_markers(&stream.get_result().map(|r| r.text).unwrap_or_default());
         if text.is_empty() {
             Ok(None)
         } else {

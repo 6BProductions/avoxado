@@ -179,9 +179,9 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
         audio: pipeline.audio,
         text: pipeline.text,
     });
-    session.send(crate::session::Command::SetSegmenter(crate::session::load_vad(
-        &paths.models_dir,
-    )));
+    session.send(crate::session::Command::SetSegmenter(
+        crate::session::load_vad(&paths.models_dir),
+    ));
 
     // Switchboard: the zero-privilege control surface. Compositor
     // shortcuts / scripts / tray tools talk to the daemon here; no `input`

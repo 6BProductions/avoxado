@@ -11,9 +11,7 @@
 use std::path::Path;
 
 use avoxado_core::{SegEvent, Segmenter};
-use sherpa_onnx::{
-    SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
-};
+use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 use tracing::info;
 
 use crate::{Error, Result, find_file, path_string};
@@ -136,10 +134,7 @@ mod tests {
         let dir = std::env::temp_dir().join("avoxado-vad-missing");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(matches!(
-            SileroVad::load(&dir),
-            Err(Error::MissingFile(_))
-        ));
+        assert!(matches!(SileroVad::load(&dir), Err(Error::MissingFile(_))));
     }
 
     /// Real-weights check against the catalog's VAD install. Ignored by

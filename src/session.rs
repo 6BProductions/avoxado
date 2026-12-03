@@ -18,9 +18,9 @@ use std::time::Duration;
 
 #[cfg(feature = "mic")]
 use avoxado_audio::WaveformFeed;
-use avoxado_core::{
-    AudioProcessor, CoreEvent, SessionState, StreamingBackend, TextProcessor, Transcriber, Typer,
-};
+#[cfg(feature = "continuous")]
+use avoxado_core::StreamingBackend;
+use avoxado_core::{AudioProcessor, CoreEvent, SessionState, TextProcessor, Transcriber, Typer};
 use avoxado_models::ModelRecord;
 
 /// Unboosted sample peak used for quiet-input feedback when no speech is recognized.
@@ -927,6 +927,28 @@ fn process_slice(
     events: &crossbeam_channel::Sender<CoreEvent>,
     slice: &[f32],
 ) {
+    // The VAD watches every slice, whatever lane is active. SpeechEnd
+    // closes the segment: the backend finalizes its tail and the final
+    // types immediately (VAD hangover ≈0.4 s — well ahead of the
+    // engines' own silence rules).
+    if let Some(vad) = controller.segmenter.as_mut() {
+        match vad.process(slice) {
+            Some(avoxado_core::SegEvent::SpeechStart) => {
+                #[cfg(feature = "continuous")]
+                {
+                    controller.speech_active = true;
+                }
+            }
+            Some(avoxado_core::SegEvent::SpeechEnd { .. }) => {
+                #[cfg(feature = "continuous")]
+                {
+                    controller.speech_active = false;
+                    finalize_segment(controller, events);
+                }
+            }
+            _ => {}
+        }
+    }
     // Continuous draft pipeline (feature `continuous`): the backend
     // slot stabilizes partials — the HUD gets a stable/tentative draft
     // instead of a raw hypothesis. Take/put-back keeps the controller
@@ -1096,6 +1118,13 @@ pub fn load_vad(models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Se
     avoxado_engine_sherpa::SileroVad::load(&dir)
         .map(|vad| Box::new(vad) as Box<dyn avoxado_core::Segmenter>)
         .ok()
+}
+
+/// Without the sherpa feature there is no VAD implementation; endpoints
+/// then come from the engines alone.
+#[cfg(not(feature = "sherpa"))]
+pub fn load_vad(_models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Segmenter>> {
+    None
 }
 
 /// Build a [`Transcriber`] for a registry record: whisper GGML via the

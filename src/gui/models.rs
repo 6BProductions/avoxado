@@ -7,7 +7,8 @@
 
 use eframe::egui;
 
-use crate::catalog::{CATALOG, DownloadState};
+use crate::catalog::{CATALOG, DownloadState, RequirementCheck};
+use std::time::Instant;
 
 use super::theme::{self, Theme};
 use super::widgets::{self, ButtonTone, CONTROL_GAP, CONTROL_HEIGHT};
@@ -409,16 +410,46 @@ fn draw_state_action(
                     }
                 }
             } else {
-                let download = widgets::action_button(
-                    ui,
-                    theme,
-                    "Download",
-                    action_size,
-                    ButtonTone::Accent,
-                    true,
-                );
+                // Requirement gates run before any byte moves (§6.5):
+                // hard-unmet opens the modal, advisory asks once.
+                let check = CATALOG[index]
+                    .requirements
+                    .as_ref()
+                    .map(|requirements| requirements.check(&app.machine))
+                    .unwrap_or(RequirementCheck::Ok);
+                let (label, tone) = match (&check, app.download_confirm == Some(index)) {
+                    (crate::catalog::RequirementCheck::Ok, _)
+                    | (crate::catalog::RequirementCheck::Advisory(_), true) => {
+                        ("Download", ButtonTone::Accent)
+                    }
+                    (crate::catalog::RequirementCheck::Advisory(_), false) => {
+                        ("Download anyway?", ButtonTone::Danger)
+                    }
+                    (crate::catalog::RequirementCheck::Unmet(_), _) => {
+                        ("Needs a GPU", ButtonTone::Danger)
+                    }
+                };
+                let download = widgets::action_button(ui, theme, label, action_size, tone, true);
                 if download.clicked() {
-                    app.downloads.request(index);
+                    match check {
+                        crate::catalog::RequirementCheck::Ok => {
+                            app.download_confirm = None;
+                            app.downloads.request(index);
+                        }
+                        crate::catalog::RequirementCheck::Advisory(reason) => {
+                            if app.download_confirm == Some(index) {
+                                app.download_confirm = None;
+                                app.downloads.request(index);
+                            } else {
+                                app.download_confirm = Some(index);
+                                app.toast = Some((Instant::now(), reason));
+                            }
+                        }
+                        RequirementCheck::Unmet(_) => {
+                            app.hw_modal = CATALOG[index].requirements.clone();
+                            app.download_confirm = None;
+                        }
+                    }
                 }
             }
         }
@@ -494,4 +525,63 @@ fn draw_badge(ui: &mut egui::Ui, theme: &Theme, badge: &str) {
         color,
     );
     let _ = theme;
+}
+
+/// The hardware-requirement modal (§6.5): a hard-gated download explains
+/// itself — needs vs have — and offers no way to waste the gigabytes.
+/// A pointless download is a bug we can refuse.
+pub(super) fn draw_requirements_modal(
+    app: &mut App,
+    ctx: &egui::Context,
+    theme: &Theme,
+    requirements: &crate::catalog::Requirements,
+) {
+    let body = match requirements.check(&app.machine) {
+        RequirementCheck::Unmet(reason) => reason,
+        // The modal only opens on an Unmet verdict; anything else closes.
+        _ => String::new(),
+    };
+    let dialog = egui::Modal::new(egui::Id::new("hardware-requirements"))
+        .backdrop_color(egui::Color32::from_black_alpha(124))
+        .frame(
+            egui::Frame::popup(&ctx.global_style())
+                .fill(theme.surface)
+                .stroke(egui::Stroke::new(1.0, theme.line))
+                .corner_radius(10.0)
+                .inner_margin(16.0),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.strong("This model needs a GPU");
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(&body).size(12.5).color(theme.ink),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(
+                    "The download would succeed — the model cannot run here.                      Pick a model that matches this machine instead.",
+                )
+                .size(12.0)
+                .color(theme.muted),
+            );
+            ui.add_space(10.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = CONTROL_GAP;
+                widgets::chrome_button(
+                    ui,
+                    theme,
+                    "Pick another model",
+                    egui::vec2(150.0, CONTROL_HEIGHT),
+                    true,
+                )
+                .clicked()
+            })
+            .inner
+        });
+
+    if dialog.inner || dialog.should_close() {
+        app.hw_modal = None;
+        ctx.request_repaint();
+    }
 }

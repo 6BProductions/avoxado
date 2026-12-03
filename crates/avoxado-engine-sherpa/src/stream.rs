@@ -85,7 +85,7 @@ impl StreamingBackend for ZipformerStream {
     }
 
     /// True streaming decodes every chunk (cheap); the gate is a no-op.
-    /// (Inherited default.) 
+    /// (Inherited default.)
     fn set_decode_gate(&mut self, _open: bool) {}
 }
 
