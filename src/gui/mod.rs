@@ -561,6 +561,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         config.continuous.enabled,
     ));
     crate::session::configure_revision(&app.session, &config.continuous);
+    crate::session::configure_refiner(&app.session, paths, &config.watch.paths, &config.continuous);
 
     // Queue the initial model before the desktop shortcut can reach the controller.
     app.auto_activate();

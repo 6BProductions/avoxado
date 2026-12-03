@@ -121,7 +121,7 @@ impl Default for OnboardingCfg {
 }
 
 /// Continuous-dictation settings (feature `continuous` at runtime).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContinuousCfg {
     /// Whether sessions run the draft pipeline (stabilized partials,
@@ -137,6 +137,11 @@ pub struct ContinuousCfg {
     /// takes effect when the human-input watcher is available — without
     /// it, sessions run append-only no matter what this says.
     pub revision_enabled: bool,
+    /// Registry name of an offline model that re-decodes each finished
+    /// segment for the final text (Tier B). `None` = finals come from
+    /// the draft engine alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refine_model: Option<String>,
 }
 
 impl Default for ContinuousCfg {
@@ -146,6 +151,7 @@ impl Default for ContinuousCfg {
             vad_sensitivity: 2,
             silence_ms: 400,
             revision_enabled: true,
+            refine_model: None,
         }
     }
 }

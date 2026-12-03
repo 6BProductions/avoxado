@@ -186,6 +186,7 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
         session.send(crate::session::Command::SetContinuous(true));
     }
     crate::session::configure_revision(&session, &config.continuous);
+    crate::session::configure_refiner(&session, paths, &config.watch.paths, &config.continuous);
 
     // Switchboard: the zero-privilege control surface. Compositor
     // shortcuts / scripts / tray tools talk to the daemon here; no `input`
