@@ -1,0 +1,20 @@
+[package]
+name = "avoxado-draft"
+description = "Hypothesis stabilization and tail-revision planning for continuous dictation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+# Grapheme-cluster segmentation: the diff engine measures text in
+# user-visible clusters, never bytes or code points.
+unicode-segmentation = "1.12"
+
+[dev-dependencies]
+# Property tests for the planner invariants (monotonic commits, no
+# over-deletion, hypothesis tracking). Dev-only: never ships.
+proptest = "1"
+
+[lints]
+workspace = true
