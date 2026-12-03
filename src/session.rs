@@ -75,6 +75,9 @@ pub enum Command {
     /// `continuous`). Applies to a streaming-zipformer model immediately
     /// when idle, otherwise from the next recording.
     SetContinuous(bool),
+    /// Install or replace the voice-activity segmenter (Silero VAD).
+    /// `None` detaches it: endpoints then come from the engines alone.
+    SetSegmenter(Option<Box<dyn avoxado_core::Segmenter>>),
     /// Stop the controller thread.
     Shutdown,
 }
@@ -205,6 +208,12 @@ struct Controller {
     draft_polls: u64,
     #[cfg(feature = "continuous")]
     draft_decode_us: u128,
+    /// Voice-activity segmenter when one is installed (Silero VAD).
+    segmenter: Option<Box<dyn avoxado_core::Segmenter>>,
+    /// Latest VAD speech state (drives the windowed lane's decode gate
+    /// and VAD-driven segment finalization).
+    #[cfg(feature = "continuous")]
+    speech_active: bool,
     /// Capture handle while listening (dropped to stop the stream).
     #[cfg(feature = "mic")]
     capture: Option<avoxado_audio::Capture>,
@@ -245,6 +254,9 @@ impl Controller {
             draft_polls: 0,
             #[cfg(feature = "continuous")]
             draft_decode_us: 0,
+            segmenter: None,
+            #[cfg(feature = "continuous")]
+            speech_active: false,
             capture: None,
             capture_started: std::time::Instant::now(),
             capture_ui,
@@ -278,6 +290,9 @@ impl Controller {
             draft_polls: 0,
             #[cfg(feature = "continuous")]
             draft_decode_us: 0,
+            segmenter: None,
+            #[cfg(feature = "continuous")]
+            speech_active: false,
             capture_placeholder: (),
         }
     }
@@ -342,6 +357,10 @@ impl Controller {
         {
             self.draft_polls = 0;
             self.draft_decode_us = 0;
+            self.speech_active = false;
+        }
+        if let Some(vad) = self.segmenter.as_mut() {
+            vad.reset();
         }
         self.capture = Some(started);
         self.capture_started = std::time::Instant::now();
@@ -769,6 +788,9 @@ fn run_loop(
                     }
                 }
 
+                Ok(Command::SetSegmenter(segmenter)) => {
+                    controller.segmenter = segmenter;
+                }
                 Ok(Command::SetContinuous(enabled)) => {
                     #[cfg(feature = "continuous")]
                     controller.set_continuous(enabled, &events);
@@ -948,6 +970,23 @@ fn process_slice(
     }
 }
 
+/// VAD-driven segment close (feature `continuous`): the backend
+/// finalizes its tail — the windowed lane decodes its whole segment
+/// window once, the streaming lane drains its decoder — and the final
+/// takes the shared typed path. `streamed_any` is set by the typing
+/// helper, so a clean stop afterwards needs no extra bookkeeping.
+#[cfg(all(feature = "mic", feature = "continuous"))]
+fn finalize_segment(controller: &mut Controller, events: &crossbeam_channel::Sender<CoreEvent>) {
+    let Some(mut slot) = controller.stream.take() else {
+        return;
+    };
+    let final_text = slot.flush().ok().flatten();
+    controller.stream = Some(slot);
+    if let Some(text) = final_text {
+        type_streamed_finals(controller, events, vec![text]);
+    }
+}
+
 /// Type endpoint-closed finals mid-hold: run the text processors, then
 /// announce and inject in the same shape as the stop path. Shared by the
 /// legacy streaming engine and the continuous backend slot.
@@ -1006,7 +1045,11 @@ fn current_level(controller: &Controller) -> Option<CoreEvent> {
 pub fn build_streaming(
     record: &ModelRecord,
 ) -> avoxado_core::Result<Option<Box<dyn StreamingBackend>>> {
+    let wrap_windowed = |engine: Box<dyn Transcriber>, info: avoxado_core::ModelInfo| {
+        Box::new(avoxado_draft::WindowedStream::new(info, engine)) as Box<dyn StreamingBackend>
+    };
     match record.kind {
+        // Tier A primary: true chunked streaming with persistent state.
         #[cfg(feature = "sherpa")]
         avoxado_core::ModelKind::StreamingZipformer => {
             avoxado_engine_sherpa::StreamingTranscriber::load(record)
@@ -1018,8 +1061,41 @@ pub fn build_streaming(
                 .map_err(|e| avoxado_core::Error::Model(e.to_string()))
                 .map(Some)
         }
+        // CPU fallback lane: whisper behind the windowed draft backend.
+        avoxado_core::ModelKind::WhisperCpp => {
+            avoxado_engine_whisper::WhisperTranscriber::load(record)
+                .map(|engine| {
+                    let info = engine.info().clone();
+                    wrap_windowed(Box::new(engine), info)
+                })
+                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
+                .map(Some)
+        }
+        // CPU fallback lane: Moonshine v1 (MIT English exports only).
+        #[cfg(feature = "sherpa")]
+        avoxado_core::ModelKind::MoonshineOnnx => {
+            avoxado_engine_sherpa::MoonshineTranscriber::load(record)
+                .map(|engine| {
+                    let info = engine.info().clone();
+                    wrap_windowed(Box::new(engine), info)
+                })
+                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
+                .map(Some)
+        }
+        // Everything else stays on the legacy slots for now.
         _ => Ok(None),
     }
+}
+
+/// Load the installed Silero VAD (catalog aux dir) as the session's
+/// segmenter, if present. `None` is fine: endpoints then come from the
+/// engines alone.
+#[cfg(feature = "sherpa")]
+pub fn load_vad(models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Segmenter>> {
+    let dir = models_dir.join(".vad").join("vad-silero");
+    avoxado_engine_sherpa::SileroVad::load(&dir)
+        .map(|vad| Box::new(vad) as Box<dyn avoxado_core::Segmenter>)
+        .ok()
 }
 
 /// Build a [`Transcriber`] for a registry record: whisper GGML via the

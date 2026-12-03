@@ -99,6 +99,16 @@ pub fn identify(entries: &[Entry]) -> Probe {
         };
     }
 
+    // Moonshine v1 ONNX export: preprocessor + encoder + cached/uncached
+    // decoders + tokens. The `preprocess.onnx` + `cached_decode` pair is
+    // unique to Moonshine — no other export ships a preprocessor.
+    if has("preprocess.onnx") && has("tokens.txt") && has_prefix("cached_decode") {
+        return Probe::Identified {
+            kind: ModelKind::MoonshineOnnx,
+            language: None,
+        };
+    }
+
     Probe::Unrecognized {
         reason: "no known model layout (expected a transducer/whisper/vad export; write a model.toml to declare a custom layout)".to_owned(),
     }

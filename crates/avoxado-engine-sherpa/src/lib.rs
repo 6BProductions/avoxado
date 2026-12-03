@@ -13,9 +13,13 @@
 //! ambiguous layouts (offline vs streaming zipformer share filenames) are
 //! disambiguated by the catalog-installed manifest.
 
+mod moonshine;
 mod stream;
+mod vad;
 
+pub use moonshine::MoonshineTranscriber;
 pub use stream::ZipformerStream;
+pub use vad::{SileroVad, VadParams};
 
 use std::path::{Path, PathBuf};
 
@@ -352,14 +356,14 @@ fn sense_voice_language(language: &str) -> String {
 }
 
 /// The C API takes paths as strings.
-fn path_string(path: PathBuf) -> String {
+pub(crate) fn path_string(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
 }
 
 /// SenseVoice output can carry inline markers (`<|zh|>`, `<|NEUTRAL|>`,
 /// `<|HAPPY|>`). Typing those into someone's editor would be worse than
 /// saying nothing: strip every `<|...|>` span, then trim.
-fn strip_markers(text: &str) -> String {
+pub(crate) fn strip_markers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find("<|") {
@@ -379,7 +383,7 @@ fn strip_markers(text: &str) -> String {
 
 /// Locate exactly one file matching `predicate` in `dir` (prefer int8
 /// variants when both quantizations shipped). Missing = named error.
-fn find_file(dir: &Path, predicate: impl Fn(&str) -> bool, label: &str) -> Result<PathBuf> {
+pub(crate) fn find_file(dir: &Path, predicate: impl Fn(&str) -> bool, label: &str) -> Result<PathBuf> {
     let mut matches: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(Error::Io)?
         .filter_map(|entry| entry.ok())

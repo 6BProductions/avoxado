@@ -64,6 +64,25 @@ fn common_prefix_len(a: &str, b: &str) -> usize {
     end
 }
 
+/// Split one raw partial into (stable, tentative) through a rolling
+/// agreement: `stable` is what two consecutive hypotheses agreed on,
+/// `tentative` is the remainder. The draft pipeline's standard
+/// raw-partial-to-draft step (streaming adapters and the windowed lane
+/// share it).
+pub fn split_hypothesis(
+    partial: Option<&str>,
+    agreement: &mut LocalAgreement,
+) -> (Option<String>, Option<String>) {
+    let Some(stable) = agreement.update(partial) else {
+        // Nothing agreed: the whole partial is tentative (or there is
+        // nothing at all).
+        return (None, partial.map(str::to_owned));
+    };
+    let stable_len = crate::grapheme_count(&stable);
+    let tentative = partial.map(|raw| crate::split_graphemes_at(raw, stable_len).1.to_owned());
+    (Some(stable), tentative)
+}
+
 /// Rolling LocalAgreement-2 state: feed raw partials, get the agreed
 /// prefix. A `None` hypothesis (endpoint, empty decode) clears the
 /// memory — the next utterance starts from scratch.

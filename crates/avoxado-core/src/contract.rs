@@ -21,6 +21,8 @@ pub enum ModelKind {
     OfflineTransducer,
     /// SenseVoice small (zh/yue/en/ja/ko, offline, language auto-detect).
     SenseVoice,
+    /// Moonshine v1 ONNX export (English tiny/base; windowed decode).
+    MoonshineOnnx,
     /// Whisper exported to ONNX (encoder + decoder).
     WhisperOnnx,
     /// whisper.cpp GGML quantization.
@@ -112,6 +114,13 @@ pub trait StreamingBackend: Send {
 
     /// Forget the segment: the next audio starts a fresh utterance.
     fn reset(&mut self);
+
+    /// VAD gate for lanes that can skip decodes (windowed engines).
+    /// Audio is never dropped — only the decode is deferred. True-
+    /// streaming backends decode every chunk regardless (default).
+    fn set_decode_gate(&mut self, open: bool) {
+        let _ = open;
+    }
 }
 
 /// A speech-to-text backend. One instance per loaded model, owned by the
@@ -163,6 +172,10 @@ pub enum SegEvent {
 pub trait Segmenter: Send {
     /// Feed audio (f32, 16 kHz, mono).
     fn process(&mut self, samples: &[f32]) -> Option<SegEvent>;
+
+    /// Forget the current run (session boundary). Default: stateless
+    /// segmenters have nothing to forget.
+    fn reset(&mut self) {}
 }
 
 /// Keys the [`Typer`] can synthesize beyond plain text.

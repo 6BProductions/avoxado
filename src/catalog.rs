@@ -79,11 +79,19 @@ pub enum Role {
     /// the drop-in registry never sees it.
     #[serde(rename = "punctuate")]
     Punctuate,
+    /// An auxiliary voice-activity detector (segmentation, endpointing,
+    /// decode gating); hidden aux dir like [`Role::Punctuate`].
+    #[serde(rename = "vad")]
+    Vad,
 }
 
 #[derive(Deserialize)]
 struct CatalogFileJson {
     filename: String,
+    /// Path inside the source repo when it differs from `filename`
+    /// (e.g. a nested `onnx/model.onnx` for a flat local install).
+    #[serde(default)]
+    source_path: Option<String>,
     size: u64,
     sha256: String,
 }
@@ -98,12 +106,21 @@ struct CatalogManifestJson {
 /// One pinned file of a downloadable model.
 #[derive(Debug, Clone)]
 pub struct CatalogFile {
-    /// Weight filename at the source.
+    /// Weight filename locally (flat in the model folder).
     pub filename: String,
+    /// Path at the source when it differs from [`Self::filename`].
+    pub source_path: Option<String>,
     /// Exact size in bytes (pinned; drives download progress).
     pub size_bytes: u64,
     /// Pinned sha256 (the download authority).
     pub sha256: String,
+}
+
+impl CatalogFile {
+    /// The path inside the source repository.
+    pub fn remote_path(&self) -> &str {
+        self.source_path.as_deref().unwrap_or(&self.filename)
+    }
 }
 
 /// The registry manifest the installer writes as `model.toml`.
@@ -192,6 +209,7 @@ impl CatalogEntry {
         match self.role {
             Role::Asr => models_dir.join(&self.id),
             Role::Punctuate => models_dir.join(".punct").join(&self.id),
+            Role::Vad => models_dir.join(".vad").join(&self.id),
         }
     }
 
@@ -205,7 +223,7 @@ impl CatalogEntry {
                 .unwrap_or_default()
                 .strip_suffix("/tree/main")
                 .unwrap_or_default(),
-            file.filename
+            file.remote_path()
         )
     }
 
@@ -242,6 +260,7 @@ fn parse_catalog(text: &str) -> Result<Vec<CatalogEntry>, String> {
             .into_iter()
             .map(|f| CatalogFile {
                 filename: f.filename,
+                source_path: f.source_path,
                 size_bytes: f.size,
                 sha256: f.sha256,
             })
@@ -539,7 +558,7 @@ fn run_download(
     //    hashes are still authority.
     let mut expected = Vec::with_capacity(entry.files.len());
     for file in &entry.files {
-        expected.push(match fetch_checksum(&entry.api, &file.filename) {
+        expected.push(match fetch_checksum(&entry.api, file.remote_path()) {
             Ok(live) if live == file.sha256 => live,
             Ok(live) => {
                 return Err(format!(
@@ -738,6 +757,7 @@ mod tests {
         "whisper-onnx",
         "whisper-cpp",
         "vad",
+        "moonshine-onnx",
     ];
 
     #[test]
@@ -771,7 +791,7 @@ mod tests {
                 );
                 let url = entry.url_for(file);
                 assert!(
-                    url.contains("/resolve/main/") && url.ends_with(&file.filename),
+                    url.contains("/resolve/main/") && url.ends_with(file.remote_path()),
                     "{}: url derivation",
                     entry.id
                 );

@@ -10,6 +10,10 @@ license.workspace = true
 # Grapheme-cluster segmentation: the diff engine measures text in
 # user-visible clusters, never bytes or code points.
 unicode-segmentation = "1.12"
+# The draft lane wraps engine traits; core is types-only.
+avoxado-core.workspace = true
+# Structured warnings (window overflow without a VAD).
+tracing.workspace = true
 
 [dev-dependencies]
 # Property tests for the planner invariants (monotonic commits, no

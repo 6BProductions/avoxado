@@ -587,7 +587,9 @@ dependencies = [
 name = "avoxado-draft"
 version = "0.5.66"
 dependencies = [
+ "avoxado-core",
  "proptest",
+ "tracing",
  "unicode-segmentation",
 ]
 

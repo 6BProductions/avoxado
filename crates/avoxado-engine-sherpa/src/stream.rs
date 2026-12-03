@@ -8,26 +8,9 @@
 //! testable without weights; the adapter only shuttles audio and text.
 
 use avoxado_core::{Hypothesis, ModelInfo, StreamCaps, StreamingBackend, Transcriber, Transcript};
-use avoxado_draft::{LocalAgreement, split_graphemes_at};
+use avoxado_draft::{LocalAgreement, split_hypothesis};
 
 use crate::StreamingTranscriber;
-
-/// Split one raw partial into (stable, tentative) through the rolling
-/// agreement: `stable` is what two consecutive hypotheses agreed on,
-/// `tentative` is the remainder. Shared by the adapter and its tests.
-pub fn split_hypothesis(
-    partial: Option<&str>,
-    agreement: &mut LocalAgreement,
-) -> (Option<String>, Option<String>) {
-    let Some(stable) = agreement.update(partial) else {
-        // Nothing agreed: the whole partial is tentative (or there is
-        // nothing at all).
-        return (None, partial.map(str::to_owned));
-    };
-    let stable_len = avoxado_draft::grapheme_count(&stable);
-    let tentative = partial.map(|raw| split_graphemes_at(raw, stable_len).1.to_owned());
-    (Some(stable), tentative)
-}
 
 /// A streaming Zipformer served as a [`StreamingBackend`]. Owns the
 /// recognizer — exactly one of this and the legacy
@@ -100,6 +83,10 @@ impl StreamingBackend for ZipformerStream {
         self.inner.reset();
         self.agreement.reset();
     }
+
+    /// True streaming decodes every chunk (cheap); the gate is a no-op.
+    /// (Inherited default.) 
+    fn set_decode_gate(&mut self, _open: bool) {}
 }
 
 #[cfg(test)]
