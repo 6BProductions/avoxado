@@ -1,970 +1,1081 @@
 {
-  "schema": 1,
-  "updated": "2026-12-02",
-  "language_sets": {
-    "whisper": [
-      "af",
-      "am",
-      "ar",
-      "as",
-      "az",
-      "ba",
-      "be",
-      "bg",
-      "bn",
-      "bo",
-      "br",
-      "bs",
-      "ca",
-      "cs",
-      "cy",
-      "da",
-      "de",
-      "el",
-      "en",
-      "es",
-      "et",
-      "eu",
-      "fa",
-      "fi",
-      "fo",
-      "fr",
-      "gl",
-      "gu",
-      "haw",
-      "ha",
-      "he",
-      "hi",
-      "hr",
-      "ht",
-      "hu",
-      "hy",
-      "id",
-      "is",
-      "it",
-      "ja",
-      "jw",
-      "ka",
-      "kk",
-      "km",
-      "kn",
-      "ko",
-      "la",
-      "lb",
-      "ln",
-      "lo",
-      "lt",
-      "lv",
-      "mg",
-      "mi",
-      "mk",
-      "ml",
-      "mn",
-      "mr",
-      "ms",
-      "mt",
-      "my",
-      "ne",
-      "nl",
-      "nn",
-      "no",
-      "oc",
-      "pa",
-      "pl",
-      "ps",
-      "pt",
-      "ro",
-      "ru",
-      "sa",
-      "sd",
-      "si",
-      "sk",
-      "sl",
-      "sn",
-      "so",
-      "sq",
-      "sr",
-      "su",
-      "sv",
-      "sw",
-      "ta",
-      "te",
-      "tg",
-      "th",
-      "tk",
-      "tl",
-      "tr",
-      "tt",
-      "uk",
-      "ur",
-      "uz",
-      "vi",
-      "yi",
-      "yo",
-      "yue",
-      "zh"
-    ]
-  },
-  "models": [
-    {
-      "id": "tiny-en",
-      "name": "Whisper Tiny English",
-      "blurb": "Fastest English dictation. Ideal for older CPUs and instant feedback.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "38M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": true,
-      "badge": "FASTEST",
-      "files": [
-        {
-          "filename": "ggml-tiny.en-q5_1.bin",
-          "size": 32166155,
-          "sha256": "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"
-        }
-      ]
-    },
-    {
-      "id": "base-en",
-      "name": "Whisper Base English",
-      "blurb": "The everyday English pick. Fast with solid accuracy.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "74M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": true,
-      "badge": "RECOMMENDED",
-      "files": [
-        {
-          "filename": "ggml-base.en-q5_1.bin",
-          "size": 59721011,
-          "sha256": "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f"
-        }
-      ]
-    },
-    {
-      "id": "small-en",
-      "name": "Whisper Small English",
-      "blurb": "More accurate English for demanding dictation. Still quick on CPU.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "242M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": true,
-      "badge": "HIGH ACCURACY",
-      "files": [
-        {
-          "filename": "ggml-small.en-q5_1.bin",
-          "size": 190098681,
-          "sha256": "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30"
-        }
-      ]
-    },
-    {
-      "id": "tiny",
-      "name": "Whisper Tiny Multilingual",
-      "blurb": "Tiny multilingual dictation in 100 languages. Fast everywhere.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "38M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": true,
-      "badge": "MULTILINGUAL",
-      "files": [
-        {
-          "filename": "ggml-tiny-q5_1.bin",
-          "size": 32152673,
-          "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
-        }
-      ]
-    },
-    {
-      "id": "base",
-      "name": "Whisper Base Multilingual",
-      "blurb": "Balanced multilingual dictation in 100 languages.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "74M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": true,
-      "badge": "100 LANGUAGES",
-      "files": [
-        {
-          "filename": "ggml-base-q5_1.bin",
-          "size": 59707625,
-          "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
-        }
-      ]
-    },
-    {
-      "id": "small",
-      "name": "Whisper Small Multilingual",
-      "blurb": "Accurate multilingual dictation in 100 languages.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "242M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": true,
-      "files": [
-        {
-          "filename": "ggml-small-q5_1.bin",
-          "size": 190085487,
-          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
-        }
-      ]
-    },
-    {
-      "id": "large-v3-turbo",
-      "name": "Whisper Large v3 Turbo",
-      "blurb": "The accuracy king per megabyte. 100 languages, decodes fast.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "809M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": true,
-      "badge": "BEST ACCURACY",
-      "files": [
-        {
-          "filename": "ggml-large-v3-turbo-q5_0.bin",
-          "size": 574041195,
-          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
-        }
-      ]
-    },
-    {
-      "id": "large-v3",
-      "name": "Whisper Large v3",
-      "blurb": "Maximum accuracy across 100 languages. Heavier on CPU.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "1.5B",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": true,
-      "files": [
-        {
-          "filename": "ggml-large-v3-q5_0.bin",
-          "size": 1081140203,
-          "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
-        }
-      ]
-    },
-    {
-      "id": "tiny-en-q8_0",
-      "name": "Whisper Tiny English (q8_0)",
-      "blurb": "Tiny English at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "38M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-tiny.en-q8_0.bin",
-          "size": 43550795,
-          "sha256": "5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94"
-        }
-      ]
-    },
-    {
-      "id": "base-en-q8_0",
-      "name": "Whisper Base English (q8_0)",
-      "blurb": "Base English at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "74M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-base.en-q8_0.bin",
-          "size": 81781811,
-          "sha256": "a4d4a0768075e13cfd7e19df3ae2dbc4a68d37d36a7dad45e8410c9a34f8c87e"
-        }
-      ]
-    },
-    {
-      "id": "small-en-q8_0",
-      "name": "Whisper Small English (q8_0)",
-      "blurb": "Small English at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "242M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-small.en-q8_0.bin",
-          "size": 264477561,
-          "sha256": "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067"
-        }
-      ]
-    },
-    {
-      "id": "medium-en",
-      "name": "Whisper Medium English",
-      "blurb": "Heavyweight English accuracy. Needs a reasonably fast CPU.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "764M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-medium.en-q5_0.bin",
-          "size": 539225533,
-          "sha256": "76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0"
-        }
-      ]
-    },
-    {
-      "id": "medium-en-q8_0",
-      "name": "Whisper Medium English (q8_0)",
-      "blurb": "Medium English at 8-bit precision: a little sharper than q5_0.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "764M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-medium.en-q8_0.bin",
-          "size": 823382461,
-          "sha256": "43fa2cd084de5a04399a896a9a7a786064e221365c01700cea4666005218f11c"
-        }
-      ]
-    },
-    {
-      "id": "tiny-q8_0",
-      "name": "Whisper Tiny Multilingual (q8_0)",
-      "blurb": "Tiny multilingual at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "38M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-tiny-q8_0.bin",
-          "size": 43537433,
-          "sha256": "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca"
-        }
-      ]
-    },
-    {
-      "id": "base-q8_0",
-      "name": "Whisper Base Multilingual (q8_0)",
-      "blurb": "Base multilingual at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "74M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-base-q8_0.bin",
-          "size": 81768585,
-          "sha256": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
-        }
-      ]
-    },
-    {
-      "id": "small-q8_0",
-      "name": "Whisper Small Multilingual (q8_0)",
-      "blurb": "Small multilingual at 8-bit precision: a little sharper than q5_1.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "242M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-small-q8_0.bin",
-          "size": 264464607,
-          "sha256": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"
-        }
-      ]
-    },
-    {
-      "id": "medium",
-      "name": "Whisper Medium Multilingual",
-      "blurb": "High accuracy across 100 languages. Slower on CPU.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "764M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-medium-q5_0.bin",
-          "size": 539212467,
-          "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f"
-        }
-      ]
-    },
-    {
-      "id": "medium-q8_0",
-      "name": "Whisper Medium Multilingual (q8_0)",
-      "blurb": "Medium multilingual at 8-bit precision: a little sharper than q5_0.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "764M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-medium-q8_0.bin",
-          "size": 823369779,
-          "sha256": "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502"
-        }
-      ]
-    },
-    {
-      "id": "large-v3-turbo-q8_0",
-      "name": "Whisper Large v3 Turbo (q8_0)",
-      "blurb": "Large v3 Turbo at 8-bit precision: a little sharper than q5_0.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "809M",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-large-v3-turbo-q8_0.bin",
-          "size": 874188075,
-          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
-        }
-      ]
-    },
-    {
-      "id": "large-v3-full",
-      "name": "Whisper Large v3 (uncompressed)",
-      "blurb": "The full 16-bit Large v3. Maximum accuracy, 3 GB download.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "1.5B",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-large-v3.bin",
-          "size": 3095033483,
-          "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
-        }
-      ]
-    },
-    {
-      "id": "large-v2",
-      "name": "Whisper Large v2",
-      "blurb": "The previous generation Large. Some workflows prefer its style.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "1.5B",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-large-v2-q5_0.bin",
-          "size": 1080732091,
-          "sha256": "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2"
-        }
-      ]
-    },
-    {
-      "id": "large-v2-q8_0",
-      "name": "Whisper Large v2 (q8_0)",
-      "blurb": "Large v2 at 8-bit precision: a little sharper than q5_0.",
-      "family": "whisper",
-      "license": "mit",
-      "parameters": "1.5B",
-      "repository": "ggerganov/whisper.cpp",
-      "languages": [
-        "@whisper"
-      ],
-      "curated": false,
-      "files": [
-        {
-          "filename": "ggml-large-v2-q8_0.bin",
-          "size": 1656129691,
-          "sha256": "fef54e6d898246a65c8285bfa83bd1807e27fadf54d5d4e81754c47634737e8c"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-en",
-      "name": "Zipformer English (ONNX)",
-      "blurb": "Transducer dictation in English. Very fast on CPU, modest memory.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "68M",
-      "repository": "csukuangfj/sherpa-onnx-zipformer-en-2023-06-26",
-      "languages": [
-        "en"
-      ],
-      "curated": true,
-      "badge": "FAST ON CPU",
-      "manifest": {
-        "kind": "offline-transducer",
-        "language": "en"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-99-avg-1.int8.onnx",
-          "size": 68778564,
-          "sha256": "52a48f46c17b19a36fe3927c4d59479bb16eeb2493313ed82c4bf775c2cb8bc8"
-        },
-        {
-          "filename": "decoder-epoch-99-avg-1.int8.onnx",
-          "size": 1307236,
-          "sha256": "783cd6b23b8db8e14a43804ecf972ae96e71499cce799e334ab95c961800d797"
-        },
-        {
-          "filename": "joiner-epoch-99-avg-1.int8.onnx",
-          "size": 259335,
-          "sha256": "48de5d6467a2ab1e72cb5c4d828330be06524d877bc458118b6a4198ca031357"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 5048,
-          "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-en-gigaspeech",
-      "name": "Zipformer English GigaSpeech (ONNX)",
-      "blurb": "English transducer trained on 10k hours of GigaSpeech podcasts and audiobooks. Strong accuracy, very fast on CPU.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "73M",
-      "repository": "k2-fsa/sherpa-onnx-zipformer-gigaspeech-2023-12-12",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "offline-transducer",
-        "language": "en"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-30-avg-1.int8.onnx",
-          "size": 72850738,
-          "sha256": "d3eff4b1bd747bd781a47966795988539227d05638524b0313f26d3a166962d7"
-        },
-        {
-          "filename": "decoder-epoch-30-avg-1.int8.onnx",
-          "size": 540688,
-          "sha256": "2b0580feb757696fa929922670b7126aaee609630349a1809fd5a2aee926d56e"
-        },
-        {
-          "filename": "joiner-epoch-30-avg-1.int8.onnx",
-          "size": 259417,
-          "sha256": "80160e45cca71dd52f6b0a6d3d12be18126f5308b2d4ba03f001300fea377c64"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 5020,
-          "sha256": "0ef7d736bf4de3ef947292e4b119ef13f6808cd5f3aec225a843a7135ac1c2ce"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-en-punct",
-      "name": "Zipformer English Punctuated (ONNX)",
-      "blurb": "English transducer trained on 50k hours of audiobooks. Outputs punctuation and capitalization directly.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "68M",
-      "repository": "csukuangfj/sherpa-onnx-zipformer-en-libriheavy-20230830-large-punct-case",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "badge": "PUNCTUATED",
-      "manifest": {
-        "kind": "offline-transducer",
-        "language": "en"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-16-avg-2.int8.onnx",
-          "size": 68780141,
-          "sha256": "0d8f093dbff6eb912b097f82d632e591811c6fa91cd6a641b0186adef56cf3e2"
-        },
-        {
-          "filename": "decoder-epoch-16-avg-2.int8.onnx",
-          "size": 670318,
-          "sha256": "8e3cb91d6f343bf9df29a0b4b8ba118a03943d862daf2846d8366e70e8803a7e"
-        },
-        {
-          "filename": "joiner-epoch-16-avg-2.int8.onnx",
-          "size": 391431,
-          "sha256": "4f92d4e2300943c7380f157a982216dee4d5a698ee5744c48c95beae5b08fcef"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 7368,
-          "sha256": "8eb972ab97543df33e055e10934fc48fd827116760ea11c7ed29214e0dec4e3b"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-ko",
-      "name": "Zipformer Korean (ONNX)",
-      "blurb": "Korean dictation trained on KsponSpeech. Fast on CPU with solid everyday accuracy.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "71M",
-      "repository": "k2-fsa/sherpa-onnx-zipformer-korean-2024-06-24",
-      "languages": [
-        "ko"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "offline-transducer",
-        "language": "ko"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-99-avg-1.int8.onnx",
-          "size": 70784728,
-          "sha256": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b"
-        },
-        {
-          "filename": "decoder-epoch-99-avg-1.int8.onnx",
-          "size": 2844692,
-          "sha256": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb"
-        },
-        {
-          "filename": "joiner-epoch-99-avg-1.int8.onnx",
-          "size": 2581421,
-          "sha256": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 60246,
-          "sha256": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-vi",
-      "name": "Zipformer Vietnamese (ONNX)",
-      "blurb": "Vietnamese dictation trained on 70k hours of pseudo labeled audio. Fast on CPU.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "71M",
-      "repository": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
-      "languages": [
-        "vi"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "offline-transducer",
-        "language": "vi"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-12-avg-8.int8.onnx",
-          "size": 70876129,
-          "sha256": "b3abdef7a660fea7faf5e076b3c7613b0fc98406707103784d018189bb522124"
-        },
-        {
-          "filename": "decoder-epoch-12-avg-8.onnx",
-          "size": 5165084,
-          "sha256": "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"
-        },
-        {
-          "filename": "joiner-epoch-12-avg-8.int8.onnx",
-          "size": 1033417,
-          "sha256": "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 25847,
-          "sha256": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
-        }
-      ]
-    },
-    {
-      "id": "sensevoice",
-      "name": "SenseVoice Small (ONNX)",
-      "blurb": "Mandarin, Cantonese, English, Japanese, Korean with language auto-detect. Follows the FunASR model agreement.",
-      "family": "sensevoice",
-      "license": "funasr-model",
-      "parameters": "234M",
-      "repository": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
-      "languages": [
-        "zh",
-        "yue",
-        "en",
-        "ja",
-        "ko"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "sense-voice",
-        "language": "multi"
-      },
-      "files": [
-        {
-          "filename": "model.int8.onnx",
-          "size": 239233841,
-          "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 315894,
-          "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
-        }
-      ]
-    },
-    {
-      "id": "punct-en",
-      "name": "English Punctuation (ONNX)",
-      "blurb": "Restores punctuation and capitalization for English dictation, in milliseconds. Applies automatically with the Auto-Punctuation switch on.",
-      "family": "punctuator",
-      "license": "apache-2.0",
-      "parameters": "3.7M",
-      "repository": "lorneluo/sherpa-onnx-online-punct-en-2024-08-06",
-      "languages": [
-        "en"
-      ],
-      "curated": false,
-      "badge": "ENGLISH ONLY",
-      "role": "punctuate",
-      "files": [
-        {
-          "filename": "model.int8.onnx",
-          "size": 7490500,
-          "sha256": "9d611f445fe4a46186080fe161be6059d87d72eb88d3a8cb00c1a06e83a6067e"
-        },
-        {
-          "filename": "bpe.vocab",
-          "size": 149430,
-          "sha256": "e118b7ad88c54db562517df49e1cffd4836d166c34fb190fd311d7f34eb238f5"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-live-en",
-      "name": "Zipformer English LIVE",
-      "blurb": "Streaming dictation: text appears word by word while you speak. English, very fast on CPU.",
-      "family": "zipformer",
-      "license": "apache-2.0",
-      "parameters": "68M",
-      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26",
-      "languages": [
-        "en"
-      ],
-      "curated": true,
-      "badge": "LIVE PARTIALS",
-      "manifest": {
-        "kind": "streaming-zipformer",
-        "language": "en"
-      },
-      "files": [
-        {
-          "filename": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
-          "size": 71083163,
-          "sha256": "563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1"
-        },
-        {
-          "filename": "decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
-          "size": 1307236,
-          "sha256": "98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02"
-        },
-        {
-          "filename": "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
-          "size": 259335,
-          "sha256": "d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 5048,
-          "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-live-fr",
-      "name": "Zipformer French LIVE",
-      "blurb": "Streaming French: text appears word by word while you speak. Kroko community model under CC BY SA.",
-      "family": "zipformer",
-      "license": "cc-by-sa",
-      "parameters": "18M",
-      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06",
-      "languages": [
-        "fr"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "streaming-zipformer",
-        "language": "fr"
-      },
-      "files": [
-        {
-          "filename": "encoder.onnx",
-          "size": 70092599,
-          "sha256": "e02facae1daf6f1f13da67ea3ace7c722516d0868d1768d78c0580bc22cc0c5b"
-        },
-        {
-          "filename": "decoder.onnx",
-          "size": 617488,
-          "sha256": "6aed547570e3ab5afc05429a017cedd3a056c16df3baa5703f02461cefa25bac"
-        },
-        {
-          "filename": "joiner.onnx",
-          "size": 336817,
-          "sha256": "a51eec759bcdcaae2614686fa2a8b57417b2d420dd55a5a5558b388d35a9b2b6"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 5415,
-          "sha256": "fedfb9c844bfb2bf14171f8184863e3d617b815a8667bdd9fc9a3149fde73298"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-live-de",
-      "name": "Zipformer German LIVE",
-      "blurb": "Streaming German: text appears word by word while you speak. Kroko community model under CC BY SA.",
-      "family": "zipformer",
-      "license": "cc-by-sa",
-      "parameters": "18M",
-      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
-      "languages": [
-        "de"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "streaming-zipformer",
-        "language": "de"
-      },
-      "files": [
-        {
-          "filename": "encoder.onnx",
-          "size": 70091557,
-          "sha256": "6e83993d6967ec7a3498b055b7e85ace85b5d64d1b1e8773cb29a43a11f5edb5"
-        },
-        {
-          "filename": "decoder.onnx",
-          "size": 617489,
-          "sha256": "94a29592b403c53fa2231b478637da1ab4abcef7f5e46e432098416a4a3ed562"
-        },
-        {
-          "filename": "joiner.onnx",
-          "size": 336817,
-          "sha256": "28356bff070aea51ab1d725a3278e81d19f9300f860d3248a7014292264df15a"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 5606,
-          "sha256": "86e8370994ff2c01149ba8c4f8709aa93cdc18914b27a717e291e96faf39a6eb"
-        }
-      ]
-    },
-    {
-      "id": "zipformer-live-es",
-      "name": "Zipformer Spanish LIVE",
-      "blurb": "Streaming Spanish: text appears word by word while you speak. Kroko community model under CC BY SA.",
-      "family": "zipformer",
-      "license": "cc-by-sa",
-      "parameters": "39M",
-      "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
-      "languages": [
-        "es"
-      ],
-      "curated": false,
-      "manifest": {
-        "kind": "streaming-zipformer",
-        "language": "es"
-      },
-      "files": [
-        {
-          "filename": "encoder.onnx",
-          "size": 154878102,
-          "sha256": "2d9f5ef87d1a5257f8a6687e21501c56f3aa2fcbfcfab9364dcc4ce4e06ae81b"
-        },
-        {
-          "filename": "decoder.onnx",
-          "size": 617488,
-          "sha256": "d4ce176b94b25f7acc88717bc3f704fcf5d6e131aaac2e0cabab3885541181ee"
-        },
-        {
-          "filename": "joiner.onnx",
-          "size": 336817,
-          "sha256": "dae35df88d676e320fcdb99217328e66dcf722bf11b0f2459e14ddb5b982ded5"
-        },
-        {
-          "filename": "tokens.txt",
-          "size": 6385,
-          "sha256": "1be5e0a58e05d06d327df4c6b7b5e4f8aba01da6981eb016fcaceafc6a56680f"
-        }
-      ]
-    }
+ "schema": 1,
+ "updated": "2026-12-02",
+ "language_sets": {
+  "whisper": [
+   "af",
+   "am",
+   "ar",
+   "as",
+   "az",
+   "ba",
+   "be",
+   "bg",
+   "bn",
+   "bo",
+   "br",
+   "bs",
+   "ca",
+   "cs",
+   "cy",
+   "da",
+   "de",
+   "el",
+   "en",
+   "es",
+   "et",
+   "eu",
+   "fa",
+   "fi",
+   "fo",
+   "fr",
+   "gl",
+   "gu",
+   "haw",
+   "ha",
+   "he",
+   "hi",
+   "hr",
+   "ht",
+   "hu",
+   "hy",
+   "id",
+   "is",
+   "it",
+   "ja",
+   "jw",
+   "ka",
+   "kk",
+   "km",
+   "kn",
+   "ko",
+   "la",
+   "lb",
+   "ln",
+   "lo",
+   "lt",
+   "lv",
+   "mg",
+   "mi",
+   "mk",
+   "ml",
+   "mn",
+   "mr",
+   "ms",
+   "mt",
+   "my",
+   "ne",
+   "nl",
+   "nn",
+   "no",
+   "oc",
+   "pa",
+   "pl",
+   "ps",
+   "pt",
+   "ro",
+   "ru",
+   "sa",
+   "sd",
+   "si",
+   "sk",
+   "sl",
+   "sn",
+   "so",
+   "sq",
+   "sr",
+   "su",
+   "sv",
+   "sw",
+   "ta",
+   "te",
+   "tg",
+   "th",
+   "tk",
+   "tl",
+   "tr",
+   "tt",
+   "uk",
+   "ur",
+   "uz",
+   "vi",
+   "yi",
+   "yo",
+   "yue",
+   "zh"
   ]
+ },
+ "models": [
+  {
+   "id": "tiny-en",
+   "name": "Whisper Tiny English",
+   "blurb": "Fastest English dictation. Ideal for older CPUs and instant feedback.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "38M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": true,
+   "badge": "FASTEST",
+   "files": [
+    {
+     "filename": "ggml-tiny.en-q5_1.bin",
+     "size": 32166155,
+     "sha256": "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"
+    }
+   ]
+  },
+  {
+   "id": "base-en",
+   "name": "Whisper Base English",
+   "blurb": "The everyday English pick. Fast with solid accuracy.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "74M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": true,
+   "badge": "RECOMMENDED",
+   "files": [
+    {
+     "filename": "ggml-base.en-q5_1.bin",
+     "size": 59721011,
+     "sha256": "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f"
+    }
+   ]
+  },
+  {
+   "id": "small-en",
+   "name": "Whisper Small English",
+   "blurb": "More accurate English for demanding dictation. Still quick on CPU.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "242M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": true,
+   "badge": "HIGH ACCURACY",
+   "files": [
+    {
+     "filename": "ggml-small.en-q5_1.bin",
+     "size": 190098681,
+     "sha256": "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30"
+    }
+   ]
+  },
+  {
+   "id": "tiny",
+   "name": "Whisper Tiny Multilingual",
+   "blurb": "Tiny multilingual dictation in 100 languages. Fast everywhere.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "38M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": true,
+   "badge": "MULTILINGUAL",
+   "files": [
+    {
+     "filename": "ggml-tiny-q5_1.bin",
+     "size": 32152673,
+     "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
+    }
+   ]
+  },
+  {
+   "id": "base",
+   "name": "Whisper Base Multilingual",
+   "blurb": "Balanced multilingual dictation in 100 languages.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "74M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": true,
+   "badge": "100 LANGUAGES",
+   "files": [
+    {
+     "filename": "ggml-base-q5_1.bin",
+     "size": 59707625,
+     "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+    }
+   ]
+  },
+  {
+   "id": "small",
+   "name": "Whisper Small Multilingual",
+   "blurb": "Accurate multilingual dictation in 100 languages.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "242M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": true,
+   "files": [
+    {
+     "filename": "ggml-small-q5_1.bin",
+     "size": 190085487,
+     "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+    }
+   ]
+  },
+  {
+   "id": "large-v3-turbo",
+   "name": "Whisper Large v3 Turbo",
+   "blurb": "The accuracy king per megabyte. 100 languages, decodes fast.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "809M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": true,
+   "badge": "BEST ACCURACY",
+   "files": [
+    {
+     "filename": "ggml-large-v3-turbo-q5_0.bin",
+     "size": 574041195,
+     "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+    }
+   ]
+  },
+  {
+   "id": "large-v3",
+   "name": "Whisper Large v3",
+   "blurb": "Maximum accuracy across 100 languages. Heavier on CPU.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "1.5B",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": true,
+   "files": [
+    {
+     "filename": "ggml-large-v3-q5_0.bin",
+     "size": 1081140203,
+     "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
+    }
+   ]
+  },
+  {
+   "id": "tiny-en-q8_0",
+   "name": "Whisper Tiny English (q8_0)",
+   "blurb": "Tiny English at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "38M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-tiny.en-q8_0.bin",
+     "size": 43550795,
+     "sha256": "5bc2b3860aa151a4c6e7bb095e1fcce7cf12c7b020ca08dcec0c6d018bb7dd94"
+    }
+   ]
+  },
+  {
+   "id": "base-en-q8_0",
+   "name": "Whisper Base English (q8_0)",
+   "blurb": "Base English at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "74M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-base.en-q8_0.bin",
+     "size": 81781811,
+     "sha256": "a4d4a0768075e13cfd7e19df3ae2dbc4a68d37d36a7dad45e8410c9a34f8c87e"
+    }
+   ]
+  },
+  {
+   "id": "small-en-q8_0",
+   "name": "Whisper Small English (q8_0)",
+   "blurb": "Small English at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "242M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-small.en-q8_0.bin",
+     "size": 264477561,
+     "sha256": "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067"
+    }
+   ]
+  },
+  {
+   "id": "medium-en",
+   "name": "Whisper Medium English",
+   "blurb": "Heavyweight English accuracy. Needs a reasonably fast CPU.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "764M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-medium.en-q5_0.bin",
+     "size": 539225533,
+     "sha256": "76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0"
+    }
+   ]
+  },
+  {
+   "id": "medium-en-q8_0",
+   "name": "Whisper Medium English (q8_0)",
+   "blurb": "Medium English at 8-bit precision: a little sharper than q5_0.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "764M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-medium.en-q8_0.bin",
+     "size": 823382461,
+     "sha256": "43fa2cd084de5a04399a896a9a7a786064e221365c01700cea4666005218f11c"
+    }
+   ]
+  },
+  {
+   "id": "tiny-q8_0",
+   "name": "Whisper Tiny Multilingual (q8_0)",
+   "blurb": "Tiny multilingual at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "38M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-tiny-q8_0.bin",
+     "size": 43537433,
+     "sha256": "c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca"
+    }
+   ]
+  },
+  {
+   "id": "base-q8_0",
+   "name": "Whisper Base Multilingual (q8_0)",
+   "blurb": "Base multilingual at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "74M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-base-q8_0.bin",
+     "size": 81768585,
+     "sha256": "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"
+    }
+   ]
+  },
+  {
+   "id": "small-q8_0",
+   "name": "Whisper Small Multilingual (q8_0)",
+   "blurb": "Small multilingual at 8-bit precision: a little sharper than q5_1.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "242M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-small-q8_0.bin",
+     "size": 264464607,
+     "sha256": "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f"
+    }
+   ]
+  },
+  {
+   "id": "medium",
+   "name": "Whisper Medium Multilingual",
+   "blurb": "High accuracy across 100 languages. Slower on CPU.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "764M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-medium-q5_0.bin",
+     "size": 539212467,
+     "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f"
+    }
+   ]
+  },
+  {
+   "id": "medium-q8_0",
+   "name": "Whisper Medium Multilingual (q8_0)",
+   "blurb": "Medium multilingual at 8-bit precision: a little sharper than q5_0.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "764M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-medium-q8_0.bin",
+     "size": 823369779,
+     "sha256": "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502"
+    }
+   ]
+  },
+  {
+   "id": "large-v3-turbo-q8_0",
+   "name": "Whisper Large v3 Turbo (q8_0)",
+   "blurb": "Large v3 Turbo at 8-bit precision: a little sharper than q5_0.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "809M",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-large-v3-turbo-q8_0.bin",
+     "size": 874188075,
+     "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
+    }
+   ]
+  },
+  {
+   "id": "large-v3-full",
+   "name": "Whisper Large v3 (uncompressed)",
+   "blurb": "The full 16-bit Large v3. Maximum accuracy, 3 GB download.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "1.5B",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-large-v3.bin",
+     "size": 3095033483,
+     "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
+    }
+   ]
+  },
+  {
+   "id": "large-v2",
+   "name": "Whisper Large v2",
+   "blurb": "The previous generation Large. Some workflows prefer its style.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "1.5B",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-large-v2-q5_0.bin",
+     "size": 1080732091,
+     "sha256": "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2"
+    }
+   ]
+  },
+  {
+   "id": "large-v2-q8_0",
+   "name": "Whisper Large v2 (q8_0)",
+   "blurb": "Large v2 at 8-bit precision: a little sharper than q5_0.",
+   "family": "whisper",
+   "license": "mit",
+   "parameters": "1.5B",
+   "repository": "ggerganov/whisper.cpp",
+   "languages": [
+    "@whisper"
+   ],
+   "curated": false,
+   "files": [
+    {
+     "filename": "ggml-large-v2-q8_0.bin",
+     "size": 1656129691,
+     "sha256": "fef54e6d898246a65c8285bfa83bd1807e27fadf54d5d4e81754c47634737e8c"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-en",
+   "name": "Zipformer English (ONNX)",
+   "blurb": "Transducer dictation in English. Very fast on CPU, modest memory.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "68M",
+   "repository": "csukuangfj/sherpa-onnx-zipformer-en-2023-06-26",
+   "languages": [
+    "en"
+   ],
+   "curated": true,
+   "badge": "FAST ON CPU",
+   "manifest": {
+    "kind": "offline-transducer",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-99-avg-1.int8.onnx",
+     "size": 68778564,
+     "sha256": "52a48f46c17b19a36fe3927c4d59479bb16eeb2493313ed82c4bf775c2cb8bc8"
+    },
+    {
+     "filename": "decoder-epoch-99-avg-1.int8.onnx",
+     "size": 1307236,
+     "sha256": "783cd6b23b8db8e14a43804ecf972ae96e71499cce799e334ab95c961800d797"
+    },
+    {
+     "filename": "joiner-epoch-99-avg-1.int8.onnx",
+     "size": 259335,
+     "sha256": "48de5d6467a2ab1e72cb5c4d828330be06524d877bc458118b6a4198ca031357"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 5048,
+     "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-en-gigaspeech",
+   "name": "Zipformer English GigaSpeech (ONNX)",
+   "blurb": "English transducer trained on 10k hours of GigaSpeech podcasts and audiobooks. Strong accuracy, very fast on CPU.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "73M",
+   "repository": "k2-fsa/sherpa-onnx-zipformer-gigaspeech-2023-12-12",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "offline-transducer",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-30-avg-1.int8.onnx",
+     "size": 72850738,
+     "sha256": "d3eff4b1bd747bd781a47966795988539227d05638524b0313f26d3a166962d7"
+    },
+    {
+     "filename": "decoder-epoch-30-avg-1.int8.onnx",
+     "size": 540688,
+     "sha256": "2b0580feb757696fa929922670b7126aaee609630349a1809fd5a2aee926d56e"
+    },
+    {
+     "filename": "joiner-epoch-30-avg-1.int8.onnx",
+     "size": 259417,
+     "sha256": "80160e45cca71dd52f6b0a6d3d12be18126f5308b2d4ba03f001300fea377c64"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 5020,
+     "sha256": "0ef7d736bf4de3ef947292e4b119ef13f6808cd5f3aec225a843a7135ac1c2ce"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-en-punct",
+   "name": "Zipformer English Punctuated (ONNX)",
+   "blurb": "English transducer trained on 50k hours of audiobooks. Outputs punctuation and capitalization directly.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "68M",
+   "repository": "csukuangfj/sherpa-onnx-zipformer-en-libriheavy-20230830-large-punct-case",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "badge": "PUNCTUATED",
+   "manifest": {
+    "kind": "offline-transducer",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-16-avg-2.int8.onnx",
+     "size": 68780141,
+     "sha256": "0d8f093dbff6eb912b097f82d632e591811c6fa91cd6a641b0186adef56cf3e2"
+    },
+    {
+     "filename": "decoder-epoch-16-avg-2.int8.onnx",
+     "size": 670318,
+     "sha256": "8e3cb91d6f343bf9df29a0b4b8ba118a03943d862daf2846d8366e70e8803a7e"
+    },
+    {
+     "filename": "joiner-epoch-16-avg-2.int8.onnx",
+     "size": 391431,
+     "sha256": "4f92d4e2300943c7380f157a982216dee4d5a698ee5744c48c95beae5b08fcef"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 7368,
+     "sha256": "8eb972ab97543df33e055e10934fc48fd827116760ea11c7ed29214e0dec4e3b"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-ko",
+   "name": "Zipformer Korean (ONNX)",
+   "blurb": "Korean dictation trained on KsponSpeech. Fast on CPU with solid everyday accuracy.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "71M",
+   "repository": "k2-fsa/sherpa-onnx-zipformer-korean-2024-06-24",
+   "languages": [
+    "ko"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "offline-transducer",
+    "language": "ko"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-99-avg-1.int8.onnx",
+     "size": 70784728,
+     "sha256": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b"
+    },
+    {
+     "filename": "decoder-epoch-99-avg-1.int8.onnx",
+     "size": 2844692,
+     "sha256": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb"
+    },
+    {
+     "filename": "joiner-epoch-99-avg-1.int8.onnx",
+     "size": 2581421,
+     "sha256": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 60246,
+     "sha256": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-vi",
+   "name": "Zipformer Vietnamese (ONNX)",
+   "blurb": "Vietnamese dictation trained on 70k hours of pseudo labeled audio. Fast on CPU.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "71M",
+   "repository": "csukuangfj/sherpa-onnx-zipformer-vi-int8-2025-04-20",
+   "languages": [
+    "vi"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "offline-transducer",
+    "language": "vi"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-12-avg-8.int8.onnx",
+     "size": 70876129,
+     "sha256": "b3abdef7a660fea7faf5e076b3c7613b0fc98406707103784d018189bb522124"
+    },
+    {
+     "filename": "decoder-epoch-12-avg-8.onnx",
+     "size": 5165084,
+     "sha256": "d1d27cca84c824a8acf5ce6edf0f2c0880cfe295d2e69b95134de1707e1d9998"
+    },
+    {
+     "filename": "joiner-epoch-12-avg-8.int8.onnx",
+     "size": 1033417,
+     "sha256": "38ec49e1c18e4feb0cad4de13e25c83a866cf56f4a66f22e8ff579d591a69a46"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 25847,
+     "sha256": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
+    }
+   ]
+  },
+  {
+   "id": "sensevoice",
+   "name": "SenseVoice Small (ONNX)",
+   "blurb": "Mandarin, Cantonese, English, Japanese, Korean with language auto-detect. Follows the FunASR model agreement.",
+   "family": "sensevoice",
+   "license": "funasr-model",
+   "parameters": "234M",
+   "repository": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+   "languages": [
+    "zh",
+    "yue",
+    "en",
+    "ja",
+    "ko"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "sense-voice",
+    "language": "multi"
+   },
+   "files": [
+    {
+     "filename": "model.int8.onnx",
+     "size": 239233841,
+     "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 315894,
+     "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc"
+    }
+   ]
+  },
+  {
+   "id": "punct-en",
+   "name": "English Punctuation (ONNX)",
+   "blurb": "Restores punctuation and capitalization for English dictation, in milliseconds. Applies automatically with the Auto-Punctuation switch on.",
+   "family": "punctuator",
+   "license": "apache-2.0",
+   "parameters": "3.7M",
+   "repository": "lorneluo/sherpa-onnx-online-punct-en-2024-08-06",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "badge": "ENGLISH ONLY",
+   "role": "punctuate",
+   "files": [
+    {
+     "filename": "model.int8.onnx",
+     "size": 7490500,
+     "sha256": "9d611f445fe4a46186080fe161be6059d87d72eb88d3a8cb00c1a06e83a6067e"
+    },
+    {
+     "filename": "bpe.vocab",
+     "size": 149430,
+     "sha256": "e118b7ad88c54db562517df49e1cffd4836d166c34fb190fd311d7f34eb238f5"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-live-en",
+   "name": "Zipformer English LIVE",
+   "blurb": "Streaming dictation: text appears word by word while you speak. English, very fast on CPU.",
+   "family": "zipformer",
+   "license": "apache-2.0",
+   "parameters": "68M",
+   "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-06-26",
+   "languages": [
+    "en"
+   ],
+   "curated": true,
+   "badge": "LIVE PARTIALS",
+   "manifest": {
+    "kind": "streaming-zipformer",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+     "size": 71083163,
+     "sha256": "563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1"
+    },
+    {
+     "filename": "decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+     "size": 1307236,
+     "sha256": "98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02"
+    },
+    {
+     "filename": "joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx",
+     "size": 259335,
+     "sha256": "d944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 5048,
+     "sha256": "49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-live-fr",
+   "name": "Zipformer French LIVE",
+   "blurb": "Streaming French: text appears word by word while you speak. Kroko community model under CC BY SA.",
+   "family": "zipformer",
+   "license": "cc-by-sa",
+   "parameters": "18M",
+   "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-fr-kroko-2025-08-06",
+   "languages": [
+    "fr"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "streaming-zipformer",
+    "language": "fr"
+   },
+   "files": [
+    {
+     "filename": "encoder.onnx",
+     "size": 70092599,
+     "sha256": "e02facae1daf6f1f13da67ea3ace7c722516d0868d1768d78c0580bc22cc0c5b"
+    },
+    {
+     "filename": "decoder.onnx",
+     "size": 617488,
+     "sha256": "6aed547570e3ab5afc05429a017cedd3a056c16df3baa5703f02461cefa25bac"
+    },
+    {
+     "filename": "joiner.onnx",
+     "size": 336817,
+     "sha256": "a51eec759bcdcaae2614686fa2a8b57417b2d420dd55a5a5558b388d35a9b2b6"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 5415,
+     "sha256": "fedfb9c844bfb2bf14171f8184863e3d617b815a8667bdd9fc9a3149fde73298"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-live-de",
+   "name": "Zipformer German LIVE",
+   "blurb": "Streaming German: text appears word by word while you speak. Kroko community model under CC BY SA.",
+   "family": "zipformer",
+   "license": "cc-by-sa",
+   "parameters": "18M",
+   "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-de-kroko-2025-08-06",
+   "languages": [
+    "de"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "streaming-zipformer",
+    "language": "de"
+   },
+   "files": [
+    {
+     "filename": "encoder.onnx",
+     "size": 70091557,
+     "sha256": "6e83993d6967ec7a3498b055b7e85ace85b5d64d1b1e8773cb29a43a11f5edb5"
+    },
+    {
+     "filename": "decoder.onnx",
+     "size": 617489,
+     "sha256": "94a29592b403c53fa2231b478637da1ab4abcef7f5e46e432098416a4a3ed562"
+    },
+    {
+     "filename": "joiner.onnx",
+     "size": 336817,
+     "sha256": "28356bff070aea51ab1d725a3278e81d19f9300f860d3248a7014292264df15a"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 5606,
+     "sha256": "86e8370994ff2c01149ba8c4f8709aa93cdc18914b27a717e291e96faf39a6eb"
+    }
+   ]
+  },
+  {
+   "id": "zipformer-live-es",
+   "name": "Zipformer Spanish LIVE",
+   "blurb": "Streaming Spanish: text appears word by word while you speak. Kroko community model under CC BY SA.",
+   "family": "zipformer",
+   "license": "cc-by-sa",
+   "parameters": "39M",
+   "repository": "csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06",
+   "languages": [
+    "es"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "streaming-zipformer",
+    "language": "es"
+   },
+   "files": [
+    {
+     "filename": "encoder.onnx",
+     "size": 154878102,
+     "sha256": "2d9f5ef87d1a5257f8a6687e21501c56f3aa2fcbfcfab9364dcc4ce4e06ae81b"
+    },
+    {
+     "filename": "decoder.onnx",
+     "size": 617488,
+     "sha256": "d4ce176b94b25f7acc88717bc3f704fcf5d6e131aaac2e0cabab3885541181ee"
+    },
+    {
+     "filename": "joiner.onnx",
+     "size": 336817,
+     "sha256": "dae35df88d676e320fcdb99217328e66dcf722bf11b0f2459e14ddb5b982ded5"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 6385,
+     "sha256": "1be5e0a58e05d06d327df4c6b7b5e4f8aba01da6981eb016fcaceafc6a56680f"
+    }
+   ]
+  },
+  {
+   "id": "vad-silero",
+   "name": "Silero VAD",
+   "blurb": "A 2 MB voice-activity detector. Segments speech, ends sentences on silence, and lets continuous dictation skip silent decoding. Recommended for live models.",
+   "family": "vad",
+   "license": "mit",
+   "parameters": "2M",
+   "repository": "onnx-community/silero-vad",
+   "languages": [
+    "multi"
+   ],
+   "curated": false,
+   "badge": "RECOMMENDED",
+   "role": "vad",
+   "files": [
+    {
+     "filename": "silero_vad.onnx",
+     "source_path": "onnx/model.onnx",
+     "size": 2243022,
+     "sha256": "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808"
+    }
+   ]
+  },
+  {
+   "id": "moonshine-tiny-en",
+   "name": "Moonshine Tiny (ONNX)",
+   "blurb": "English live dictation on weak CPUs: tiny windowed draft model, MIT weights. Accuracy below the Zipformer live models; pair it with a refine model for finals.",
+   "family": "moonshine",
+   "license": "mit",
+   "parameters": "27M",
+   "repository": "csukuangfj/sherpa-onnx-moonshine-tiny-en-int8",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "moonshine-onnx",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "preprocess.onnx",
+     "size": 6800738,
+     "sha256": "f33addce61a143460fe753b5ee5b7db255e5140b5b779c065b94f6c83ff0bf4e"
+    },
+    {
+     "filename": "encode.int8.onnx",
+     "size": 18249187,
+     "sha256": "8774dfba578de027ec6595c2c654a0836434489bc963a0db124a7f181f571acb"
+    },
+    {
+     "filename": "cached_decode.int8.onnx",
+     "size": 45264830,
+     "sha256": "2aff28bba6a03d8dcf5c9feac45462629bae37317442299f28115ad09da773f6"
+    },
+    {
+     "filename": "uncached_decode.int8.onnx",
+     "size": 53216096,
+     "sha256": "216737000dd5881a17aa043f6bbd286add33e4c3b0ae257153e2ec15438bdc41"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 436688,
+     "sha256": "1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea"
+    }
+   ]
+  },
+  {
+   "id": "moonshine-base-en",
+   "name": "Moonshine Base (ONNX)",
+   "blurb": "English live dictation for CPUs between tiny and turbo: better accuracy than Moonshine Tiny, still windowed and MIT-licensed.",
+   "family": "moonshine",
+   "license": "mit",
+   "parameters": "117M",
+   "repository": "csukuangfj/sherpa-onnx-moonshine-base-en-int8",
+   "languages": [
+    "en"
+   ],
+   "curated": false,
+   "manifest": {
+    "kind": "moonshine-onnx",
+    "language": "en"
+   },
+   "files": [
+    {
+     "filename": "preprocess.onnx",
+     "size": 14077290,
+     "sha256": "ffa630d395c5ccf76f5d4954be5b882df76aaf6491519ec01fd82ea7a3819fb2"
+    },
+    {
+     "filename": "encode.int8.onnx",
+     "size": 50311494,
+     "sha256": "7e38770f776f2e5583a53b052936005df2ba5c833d7e09c2a5fd796b94bf73e2"
+    },
+    {
+     "filename": "cached_decode.int8.onnx",
+     "size": 99983837,
+     "sha256": "2db74e51cedf64a8b1be3c8192e0bb5e4923af0e90bd9e87f8e8771873f8ea03"
+    },
+    {
+     "filename": "uncached_decode.int8.onnx",
+     "size": 122120451,
+     "sha256": "c01f4b35093bcac20d352d23a75a539e772964579f9d024a90e5e6f09cae9987"
+    },
+    {
+     "filename": "tokens.txt",
+     "size": 436688,
+     "sha256": "1165c2aeb9f72f457a83be2d459a09054f27490acd9b41bd43794dfd25e296ea"
+    }
+   ]
+  }
+ ]
 }

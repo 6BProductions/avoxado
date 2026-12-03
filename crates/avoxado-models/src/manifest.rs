@@ -57,6 +57,7 @@ impl Manifest {
             "whisper-onnx" => Ok(Some(ModelKind::WhisperOnnx)),
             "whisper-cpp" => Ok(Some(ModelKind::WhisperCpp)),
             "vad" => Ok(Some(ModelKind::Vad)),
+            "moonshine-onnx" => Ok(Some(ModelKind::MoonshineOnnx)),
             other => Err(Error::UnknownKind {
                 path: manifest_path.to_path_buf(),
                 kind: other.to_owned(),
@@ -81,6 +82,7 @@ mod tests {
             ("whisper-onnx", ModelKind::WhisperOnnx),
             ("whisper-cpp", ModelKind::WhisperCpp),
             ("vad", ModelKind::Vad),
+            ("moonshine-onnx", ModelKind::MoonshineOnnx),
         ] {
             let manifest: Manifest = toml::from_str(&format!("kind = \"{kind}\"")).unwrap();
             assert_eq!(manifest.kind(&manifest_path).unwrap(), Some(expected));

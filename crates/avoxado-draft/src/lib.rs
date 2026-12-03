@@ -34,12 +34,14 @@
 
 mod agreement;
 mod diff;
+mod window;
 
 #[cfg(test)]
 mod property_tests;
 
-pub use agreement::{LocalAgreement, agreed_prefix};
+pub use agreement::{LocalAgreement, agreed_prefix, split_hypothesis};
 pub use diff::{RevisionPlanner, Stats, Step};
+pub use window::WindowedStream;
 
 /// Count grapheme clusters (the engine's unit of length everywhere).
 pub fn grapheme_count(text: &str) -> usize {

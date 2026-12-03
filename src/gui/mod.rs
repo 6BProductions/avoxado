@@ -1428,6 +1428,10 @@ impl App {
             audio: pipeline.audio,
             text: pipeline.text,
         });
+        // The VAD rides along: endpoints + decode gating when installed.
+        self.session.send(Command::SetSegmenter(crate::session::load_vad(
+            &self.config_paths.models_dir,
+        )));
     }
 
     /// A plug-in setting changed on the Plug-ins tab: remember it, and
