@@ -54,6 +54,66 @@ pub struct Transcript {
     pub partial: Option<String>,
 }
 
+/// What a streaming backend can do, reported at load so the pipeline
+/// (and the model picker) can reason about it without probing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamCaps {
+    /// True chunked streaming with persistent encoder state — partials
+    /// never re-decode the whole utterance. False means the backend is a
+    /// windowed emulator (slide + re-decode) and its RTF budget must be
+    /// respected.
+    pub true_streaming: bool,
+    /// Word timestamps are available (future ITN alignment use).
+    pub word_ts: bool,
+    /// Languages the model serves (BCP-47; `"multi"` for multilingual).
+    pub languages: Vec<String>,
+    /// Sample rate the backend expects (Hz — always [`TARGET_SAMPLE_RATE`]
+    /// today, kept explicit for future backends).
+    pub sample_rate: u32,
+}
+
+/// One poll of a [`StreamingBackend`]: the stabilized view of the live
+/// segment plus any endpoint-closed finals.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hypothesis {
+    /// What two consecutive decoder outputs agreed on (word-bounded).
+    /// Part of the HUD's stable/tentative split; never re-shown as raw.
+    pub stable: Option<String>,
+    /// The revisable remainder of the current hypothesis.
+    pub tentative: Option<String>,
+    /// Segments the backend closed since the last poll.
+    pub finals: Vec<String>,
+    /// An endpoint fired in this poll (finals may still be empty when a
+    /// segment closes on silence alone).
+    pub is_final: bool,
+}
+
+/// A streaming speech-to-text backend: audio in, a stable/tentative
+/// hypothesis and endpoint finals out. One instance per loaded model,
+/// owned by the recognition thread like a [`Transcriber`]; exactly one
+/// of the two slots is active per model.
+pub trait StreamingBackend: Send {
+    /// Identity of the loaded model.
+    fn info(&self) -> &ModelInfo;
+
+    /// Runtime facts about this backend.
+    fn capabilities(&self) -> StreamCaps;
+
+    /// Feed audio (f32, 16 kHz, mono). Non-blocking; decoding happens
+    /// on `poll` (or inside, for true-streaming engines).
+    fn accept_pcm(&mut self, samples: &[f32]);
+
+    /// Drain the decoder: the current draft plus any finals.
+    fn poll(&mut self) -> Hypothesis;
+
+    /// End of session: finalize whatever remains. `None` = nothing
+    /// recognized.
+    fn flush(&mut self) -> Result<Option<String>>;
+
+    /// Forget the segment: the next audio starts a fresh utterance.
+    fn reset(&mut self);
+}
+
 /// A speech-to-text backend. One instance per loaded model, owned by the
 /// recognition thread between hot-swaps.
 pub trait Transcriber: Send {
@@ -148,6 +208,14 @@ pub enum CoreEvent {
         /// Best-effort current hypothesis.
         text: String,
     },
+    /// Live draft split (continuous mode): the agreed prefix and the
+    /// revisable tail, for two-tone HUD rendering.
+    PartialDraft {
+        /// What consecutive hypotheses agree on.
+        stable: String,
+        /// The revisable remainder (may still change).
+        tentative: String,
+    },
     /// Finalized utterance text (post-phrasebook).
     Final {
         /// Text as it will be typed.
@@ -222,12 +290,12 @@ mod tests {
     use super::*;
 
     /// The controller holds `Box<dyn Transcriber>` (and friends) behind an
-    /// `ArcSwap` — this only compiles while all three traits
-    /// stay object-safe.
+    /// `ArcSwap` — this only compiles while all traits stay object-safe.
     #[test]
     fn contracts_are_object_safe() {
         let _transcriber: fn(&dyn Transcriber) = |_| ();
         let _segmenter: fn(&dyn Segmenter) = |_| ();
         let _typer: fn(&dyn Typer) = |_| ();
+        let _backend: fn(&dyn StreamingBackend) = |_| ();
     }
 }

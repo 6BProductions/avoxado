@@ -24,8 +24,8 @@ pub mod plugin_settings;
 
 pub use config::{Config, Overrides, PhrasebookCfg, Trigger, TriggerMode, TyperChoice};
 pub use contract::{
-    ControllerCommand, CoreEvent, ModelInfo, ModelKind, SegEvent, Segmenter, SessionState,
-    SynthKey, Transcriber, Transcript, Typer,
+    ControllerCommand, CoreEvent, Hypothesis, ModelInfo, ModelKind, SegEvent, Segmenter,
+    SessionState, StreamCaps, StreamingBackend, SynthKey, Transcriber, Transcript, Typer,
 };
 pub use error::{Error, Result};
 pub use paths::{Paths, expand_tilde, socket_in};

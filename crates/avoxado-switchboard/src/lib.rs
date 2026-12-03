@@ -167,6 +167,9 @@ pub fn to_wire(event: &CoreEvent) -> Option<WireEvent> {
             message: format!("no signal from microphone `{device}` — pick another in Settings"),
         }),
         CoreEvent::Partial { .. }
+        // The draft split stays a GUI-side rendering concern for now;
+        // the wire gains it when a streaming client needs it.
+        | CoreEvent::PartialDraft { .. }
         | CoreEvent::ModelsChanged
         | CoreEvent::ModelLoading { .. }
         | CoreEvent::ModelUnloaded { .. } => None,

@@ -539,6 +539,7 @@ version = "0.5.66"
 dependencies = [
  "avoxado-audio",
  "avoxado-core",
+ "avoxado-draft",
  "avoxado-engine-sherpa",
  "avoxado-engine-whisper",
  "avoxado-keywatch",
@@ -595,6 +596,7 @@ name = "avoxado-engine-sherpa"
 version = "0.5.66"
 dependencies = [
  "avoxado-core",
+ "avoxado-draft",
  "avoxado-models",
  "sherpa-onnx",
  "thiserror 2.0.21",

@@ -173,7 +173,63 @@ fn draw_transcript_panel(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                                 .wrap()
                                 .selectable(true),
                             );
+                            // Continuous-dictation draft: the agreed
+                            // prefix in ink, the revisable tail dimmed —
+                            // the in-place revision story, visible.
+                            if app.draft_stable.is_some() || app.draft_tentative.is_some() {
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(
+                                            app.draft_stable.as_deref().unwrap_or(""),
+                                        )
+                                        .size(13.0)
+                                        .color(theme.ink),
+                                    )
+                                    .wrap()
+                                    .selectable(true),
+                                );
+                                if let Some(tentative) = &app.draft_tentative
+                                    && !tentative.is_empty()
+                                {
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(tentative)
+                                                .size(13.0)
+                                                .italics()
+                                                .color(theme.muted),
+                                        )
+                                        .wrap()
+                                        .selectable(true),
+                                    );
+                                }
+                            }
                         });
+                } else if app.draft_stable.is_some() || app.draft_tentative.is_some() {
+                    // Nothing finalized yet: the draft IS the panel.
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(app.draft_stable.as_deref().unwrap_or(""))
+                                .size(13.0)
+                                .color(theme.ink),
+                        )
+                        .wrap()
+                        .selectable(true),
+                    );
+                    if let Some(tentative) = &app.draft_tentative
+                        && !tentative.is_empty()
+                    {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tentative)
+                                    .size(13.0)
+                                    .italics()
+                                    .color(theme.muted),
+                            )
+                            .wrap()
+                            .selectable(true),
+                        );
+                    }
                 } else {
                     let area = egui::Rect::from_min_size(
                         ui.cursor().min,

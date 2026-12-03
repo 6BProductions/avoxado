@@ -18,7 +18,9 @@ use std::time::Duration;
 
 #[cfg(feature = "mic")]
 use avoxado_audio::WaveformFeed;
-use avoxado_core::{AudioProcessor, CoreEvent, SessionState, TextProcessor, Transcriber, Typer};
+use avoxado_core::{
+    AudioProcessor, CoreEvent, SessionState, StreamingBackend, TextProcessor, Transcriber, Typer,
+};
 use avoxado_models::ModelRecord;
 
 /// Unboosted sample peak used for quiet-input feedback when no speech is recognized.
@@ -69,6 +71,10 @@ pub enum Command {
         audio: Vec<Box<dyn AudioProcessor>>,
         text: Vec<Box<dyn TextProcessor>>,
     },
+    /// Turn the continuous-dictation draft pipeline on or off (feature
+    /// `continuous`). Applies to a streaming-zipformer model immediately
+    /// when idle, otherwise from the next recording.
+    SetContinuous(bool),
     /// Stop the controller thread.
     Shutdown,
 }
@@ -182,6 +188,23 @@ struct Controller {
     /// closed final during this session: a clean stop then needs no
     /// "nothing recognized" error even if the tail flush is empty.
     streamed_any: bool,
+    /// Continuous-dictation slots (feature `continuous`). When on, a
+    /// streaming-zipformer model loads into `stream` (the stabilized
+    /// draft pipeline) instead of the legacy `engine` slot; exactly one
+    /// of the two is `Some` per model.
+    #[cfg(feature = "continuous")]
+    continuous: bool,
+    #[cfg(feature = "continuous")]
+    stream: Option<Box<dyn StreamingBackend>>,
+    /// The record behind the active model, so a continuous toggle can
+    /// re-slot it without asking the GUI to re-send LoadModel.
+    #[cfg(feature = "continuous")]
+    last_record: Option<ModelRecord>,
+    /// Draft-pipeline telemetry (decode time across the session).
+    #[cfg(feature = "continuous")]
+    draft_polls: u64,
+    #[cfg(feature = "continuous")]
+    draft_decode_us: u128,
     /// Capture handle while listening (dropped to stop the stream).
     #[cfg(feature = "mic")]
     capture: Option<avoxado_audio::Capture>,
@@ -212,6 +235,16 @@ impl Controller {
             raw_peak: 0.0,
             buffer: Vec::new(),
             streamed_any: false,
+            #[cfg(feature = "continuous")]
+            continuous: false,
+            #[cfg(feature = "continuous")]
+            stream: None,
+            #[cfg(feature = "continuous")]
+            last_record: None,
+            #[cfg(feature = "continuous")]
+            draft_polls: 0,
+            #[cfg(feature = "continuous")]
+            draft_decode_us: 0,
             capture: None,
             capture_started: std::time::Instant::now(),
             capture_ui,
@@ -235,6 +268,16 @@ impl Controller {
             raw_peak: 0.0,
             buffer: Vec::new(),
             streamed_any: false,
+            #[cfg(feature = "continuous")]
+            continuous: false,
+            #[cfg(feature = "continuous")]
+            stream: None,
+            #[cfg(feature = "continuous")]
+            last_record: None,
+            #[cfg(feature = "continuous")]
+            draft_polls: 0,
+            #[cfg(feature = "continuous")]
+            draft_decode_us: 0,
             capture_placeholder: (),
         }
     }
@@ -295,6 +338,11 @@ impl Controller {
             processor.reset();
         }
         self.streamed_any = false;
+        #[cfg(feature = "continuous")]
+        {
+            self.draft_polls = 0;
+            self.draft_decode_us = 0;
+        }
         self.capture = Some(started);
         self.capture_started = std::time::Instant::now();
         self.state = SessionState::Listening;
@@ -401,18 +449,41 @@ impl Controller {
             // the on-sheet diagnostics readout. Offline engines get the
             // whole buffer here; streaming engines consumed it chunk by
             // chunk during drain_audio, so they only flush the tail.
-            let recognized = match self.engine.as_mut() {
-                Some(engine) => {
-                    if !engine.is_streaming() {
-                        engine.push(&samples);
-                    }
-                    let started = std::time::Instant::now();
-                    let result = engine.flush();
-                    let latency = started.elapsed().as_millis() as u64;
-                    Some(result.map(|t| t.map(|t| (t.finals.join(" "), latency))))
-                }
-                None => None,
-            };
+            // The continuous draft pipeline (feature `continuous`)
+            // finalizes its own tail; the legacy engine path is the
+            // only route otherwise.
+            #[cfg(feature = "continuous")]
+            let streamed_final = self.stream.as_mut().map(|stream| {
+                let started = std::time::Instant::now();
+                let result = stream.flush();
+                let latency = started.elapsed().as_millis() as u64;
+                result.map(|text| text.map(|text| (text, latency)))
+            });
+            #[cfg(not(feature = "continuous"))]
+            let streamed_final: Option<avoxado_core::Result<Option<(String, u64)>>> = None;
+            let recognized =
+                streamed_final
+                    .map(Some)
+                    .unwrap_or_else(|| match self.engine.as_mut() {
+                        Some(engine) => {
+                            if !engine.is_streaming() {
+                                engine.push(&samples);
+                            }
+                            let started = std::time::Instant::now();
+                            let result = engine.flush();
+                            let latency = started.elapsed().as_millis() as u64;
+                            Some(result.map(|t| t.map(|t| (t.finals.join(" "), latency))))
+                        }
+                        None => None,
+                    });
+            #[cfg(feature = "continuous")]
+            if self.draft_polls > 0 {
+                tracing::info!(
+                    polls = self.draft_polls,
+                    avg_decode_us = (self.draft_decode_us / u128::from(self.draft_polls)) as u64,
+                    "draft pipeline session summary"
+                );
+            }
             // The text processors run here, before anything leaves the
             // controller: what the front-ends announce is exactly what is
             // typed.
@@ -471,6 +542,54 @@ impl Controller {
     /// Swap the active engine (already-built instance).
     fn swap_engine(&mut self, engine: Box<dyn Transcriber>) {
         self.engine = Some(engine);
+    }
+
+    /// Turn the draft pipeline on or off. A streaming-zipformer model
+    /// re-slots between the legacy engine and the streaming backend —
+    /// but only while idle: a live session keeps its engine until the
+    /// next recording, which keeps the swap as predictable as the
+    /// model-swap semantics.
+    #[cfg(feature = "continuous")]
+    fn set_continuous(&mut self, enabled: bool, events: &crossbeam_channel::Sender<CoreEvent>) {
+        self.continuous = enabled;
+        let Some(record) = self.last_record.clone() else {
+            return;
+        };
+        if self.state != SessionState::Idle {
+            let _ = events.send(CoreEvent::Error {
+                message: "continuous mode changes apply from the next recording".to_owned(),
+            });
+            return;
+        }
+        if record.kind == avoxado_core::ModelKind::StreamingZipformer {
+            let name = record.name.clone();
+            let started = std::time::Instant::now();
+            let outcome = if enabled {
+                build_streaming(&record).map(|stream| {
+                    self.stream = stream;
+                    self.engine = None;
+                })
+            } else {
+                build_engine(&record).map(|engine| {
+                    self.swap_engine(engine);
+                    self.stream = None;
+                })
+            };
+            match outcome {
+                Ok(()) => {
+                    let _ = events.send(CoreEvent::ModelReady {
+                        name,
+                        load_ms: started.elapsed().as_millis() as u64,
+                    });
+                }
+                Err(e) => {
+                    let _ = events.send(CoreEvent::ModelFailed {
+                        name,
+                        reason: e.to_string(),
+                    });
+                }
+            }
+        }
     }
 
     fn hold_trigger(&mut self, pressed: bool, events: &crossbeam_channel::Sender<CoreEvent>) {
@@ -602,9 +721,40 @@ fn run_loop(
                     let name = record.name.clone();
                     let _ = events.send(CoreEvent::ModelLoading { name: name.clone() });
                     let started = std::time::Instant::now();
-                    match build_engine(&record) {
-                        Ok(engine) => {
+                    // Continuous mode prefers the draft-pipeline slot for
+                    // streaming kinds; everything else stays legacy.
+                    #[cfg(feature = "continuous")]
+                    let streamed = controller.continuous
+                        && record.kind == avoxado_core::ModelKind::StreamingZipformer;
+                    #[cfg(not(feature = "continuous"))]
+                    let streamed = false;
+                    let outcome = if streamed {
+                        #[cfg(feature = "continuous")]
+                        {
+                            build_streaming(&record).map(|stream| {
+                                controller.stream = stream;
+                                controller.engine = None;
+                            })
+                        }
+                        #[cfg(not(feature = "continuous"))]
+                        {
+                            unreachable!()
+                        }
+                    } else {
+                        build_engine(&record).map(|engine| {
                             controller.swap_engine(engine);
+                            #[cfg(feature = "continuous")]
+                            {
+                                controller.stream = None;
+                            }
+                        })
+                    };
+                    match outcome {
+                        Ok(()) => {
+                            #[cfg(feature = "continuous")]
+                            {
+                                controller.last_record = Some(record.clone());
+                            }
                             let _ = events.send(CoreEvent::ModelReady {
                                 name,
                                 load_ms: started.elapsed().as_millis() as u64,
@@ -618,6 +768,19 @@ fn run_loop(
                         }
                     }
                 }
+
+                Ok(Command::SetContinuous(enabled)) => {
+                    #[cfg(feature = "continuous")]
+                    controller.set_continuous(enabled, &events);
+                    #[cfg(not(feature = "continuous"))]
+                    {
+                        let _ = enabled;
+                        let _ = events.send(CoreEvent::Error {
+                            message: "continuous dictation requires a build with the                                       `continuous` feature"
+                                .to_owned(),
+                        });
+                    }
+                }
                 Ok(Command::UnloadModel) => {
                     // A live session would keep streaming into a dead
                     // engine, and held files would break deletion on
@@ -625,12 +788,24 @@ fn run_loop(
                     if controller.state != SessionState::Idle {
                         controller.stop(&events);
                     }
-                    let name = controller
-                        .engine
-                        .as_ref()
-                        .map(|engine| engine.info().name.clone())
-                        .unwrap_or_default();
+                    let name = if let Some(engine) = controller.engine.as_ref() {
+                        engine.info().name.clone()
+                    } else {
+                        #[cfg(feature = "continuous")]
+                        if let Some(stream) = controller.stream.as_ref() {
+                            stream.info().name.clone()
+                        } else {
+                            String::new()
+                        }
+                        #[cfg(not(feature = "continuous"))]
+                        String::new()
+                    };
                     controller.engine = None;
+                    #[cfg(feature = "continuous")]
+                    {
+                        controller.stream = None;
+                        controller.last_record = None;
+                    }
                     let _ = events.send(CoreEvent::ModelUnloaded { name });
                 }
                 Ok(Command::StartSession) => controller.start(&events),
@@ -710,43 +885,95 @@ fn drain_audio(controller: &mut Controller, events: &crossbeam_channel::Sender<C
         received = true;
         controller.condition(&mut scratch[..n]);
         controller.buffer.extend_from_slice(&scratch[..n]);
-        // Streaming engines eat audio incrementally: forward the slice,
-        // surface the live hypothesis, and TYPE endpoint-closed sentences
-        // the moment they finalize (mid-hold segments must not wait for the
-        // stop button).
-        if let Some(engine) = controller.engine.as_mut()
-            && engine.is_streaming()
-        {
-            let out = engine.push(&scratch[..n]);
-            if let Some(text) = out.partial {
-                let _ = events.send(CoreEvent::Partial { text });
-            }
-            for text in out.finals {
-                controller.streamed_any = true;
-                // The same text processors as the stop path, so streamed text is
-                // announced and typed in the same shape.
-                let text = controller.refine(text);
-                // A processor can empty an utterance, for instance one made of
-                // fillers alone. There is then nothing to announce or type.
-                if text.is_empty() {
-                    continue;
-                }
-                let _ = events.send(CoreEvent::Final {
-                    text: text.clone(),
-                    latency_ms: 0,
-                });
-                if let Err(e) = controller.typer.type_text(&text) {
-                    let _ = events.send(CoreEvent::Error {
-                        message: format!("typing failed: {e}"),
-                    });
-                }
-            }
-        }
+        process_slice(controller, events, &scratch[..n]);
     }
     if received {
         let _ = events.send(CoreEvent::MicLevel {
             level: level_of(&controller.buffer),
         });
+    }
+}
+
+/// Forward one drained slice to the recognition slots: the legacy
+/// streaming engine (raw partials) or the continuous draft backend
+/// (stable/tentative). Endpoint-closed finals take the shared typed
+/// path either way — mid-hold sentences must not wait for the stop
+/// button.
+#[cfg(feature = "mic")]
+fn process_slice(
+    controller: &mut Controller,
+    events: &crossbeam_channel::Sender<CoreEvent>,
+    slice: &[f32],
+) {
+    // Continuous draft pipeline (feature `continuous`): the backend
+    // slot stabilizes partials — the HUD gets a stable/tentative draft
+    // instead of a raw hypothesis. Take/put-back keeps the controller
+    // reachable for metrics while the backend is driven.
+    #[cfg(feature = "continuous")]
+    if controller.stream.is_some() {
+        let mut slot = controller.stream.take();
+        if let Some(stream) = slot.as_mut() {
+            let started = std::time::Instant::now();
+            stream.accept_pcm(slice);
+            let hypothesis = stream.poll();
+            let decode_us = started.elapsed().as_micros();
+            let draft =
+                (hypothesis.stable.is_some() || hypothesis.tentative.is_some()).then(|| {
+                    (
+                        hypothesis.stable.unwrap_or_default(),
+                        hypothesis.tentative.unwrap_or_default(),
+                    )
+                });
+            let finals = hypothesis.finals;
+            controller.stream = slot;
+            controller.draft_decode_us += decode_us;
+            controller.draft_polls += 1;
+            if let Some((stable, tentative)) = draft {
+                let _ = events.send(CoreEvent::PartialDraft { stable, tentative });
+            }
+            type_streamed_finals(controller, events, finals);
+        } else {
+            controller.stream = None;
+        }
+        return;
+    }
+    if let Some(engine) = controller.engine.as_mut()
+        && engine.is_streaming()
+    {
+        let out = engine.push(slice);
+        if let Some(text) = out.partial {
+            let _ = events.send(CoreEvent::Partial { text });
+        }
+        type_streamed_finals(controller, events, out.finals);
+    }
+}
+
+/// Type endpoint-closed finals mid-hold: run the text processors, then
+/// announce and inject in the same shape as the stop path. Shared by the
+/// legacy streaming engine and the continuous backend slot.
+#[cfg(feature = "mic")]
+fn type_streamed_finals(
+    controller: &mut Controller,
+    events: &crossbeam_channel::Sender<CoreEvent>,
+    finals: Vec<String>,
+) {
+    for text in finals {
+        controller.streamed_any = true;
+        // A processor can empty an utterance, for instance one made of
+        // fillers alone. There is then nothing to announce or type.
+        let text = controller.refine(text);
+        if text.is_empty() {
+            continue;
+        }
+        let _ = events.send(CoreEvent::Final {
+            text: text.clone(),
+            latency_ms: 0,
+        });
+        if let Err(e) = controller.typer.type_text(&text) {
+            let _ = events.send(CoreEvent::Error {
+                message: format!("typing failed: {e}"),
+            });
+        }
     }
 }
 
@@ -768,6 +995,31 @@ fn current_level(controller: &Controller) -> Option<CoreEvent> {
     controller.capture.as_ref().map(|_| CoreEvent::MicLevel {
         level: level_of(&controller.buffer),
     })
+}
+
+/// Build the continuous-dictation [`StreamingBackend`] for a registry
+/// record: `Some` for streaming-zipformer kinds (the draft pipeline's
+/// Tier A engine), `None` for everything else (they stay on the legacy
+/// slots and surface through [`BatchStream`] adapters in a later
+/// milestone).
+#[cfg(feature = "continuous")]
+pub fn build_streaming(
+    record: &ModelRecord,
+) -> avoxado_core::Result<Option<Box<dyn StreamingBackend>>> {
+    match record.kind {
+        #[cfg(feature = "sherpa")]
+        avoxado_core::ModelKind::StreamingZipformer => {
+            avoxado_engine_sherpa::StreamingTranscriber::load(record)
+                .map(|inner| {
+                    let info = inner.info().clone();
+                    Box::new(avoxado_engine_sherpa::ZipformerStream::wrap(info, inner))
+                        as Box<dyn StreamingBackend>
+                })
+                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
+                .map(Some)
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Build a [`Transcriber`] for a registry record: whisper GGML via the
@@ -1005,6 +1257,91 @@ mod tests {
                 name: "whisper-base-en".to_owned()
             })
         );
+    }
+
+    /// A fake draft backend: scripted hypotheses, remembers finals typed.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct ScriptedStream {
+        steps: Vec<avoxado_core::Hypothesis>,
+        next: usize,
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl ScriptedStream {
+        fn new(steps: Vec<avoxado_core::Hypothesis>) -> Self {
+            Self { steps, next: 0 }
+        }
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl StreamingBackend for ScriptedStream {
+        fn info(&self) -> &avoxado_core::ModelInfo {
+            unreachable!("the draft path does not read model metadata");
+        }
+        fn capabilities(&self) -> avoxado_core::StreamCaps {
+            avoxado_core::StreamCaps {
+                true_streaming: true,
+                word_ts: false,
+                languages: vec!["en".to_owned()],
+                sample_rate: 16_000,
+            }
+        }
+        fn accept_pcm(&mut self, _: &[f32]) {}
+        fn poll(&mut self) -> avoxado_core::Hypothesis {
+            let step = self.steps.get(self.next).cloned().unwrap_or_default();
+            self.next += 1;
+            step
+        }
+        fn flush(&mut self) -> avoxado_core::Result<Option<String>> {
+            Ok(Some("final words".to_owned()))
+        }
+        fn reset(&mut self) {}
+    }
+
+    /// The continuous pipeline surfaces the stabilized draft as
+    /// `PartialDraft` (not the legacy raw `Partial`), and endpoint
+    /// finals still take the typed path.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn draft_backend_emits_partial_draft_events() {
+        use avoxado_core::{Hypothesis, ModelInfo};
+        let mut controller = Controller::new(None, Box::new(NoopTyper), None, None);
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![
+            Hypothesis {
+                stable: Some("hello ".to_owned()),
+                tentative: Some("wor".to_owned()),
+                finals: vec![],
+                is_final: false,
+            },
+            Hypothesis {
+                stable: None,
+                tentative: None,
+                finals: vec!["hello world".to_owned()],
+                is_final: true,
+            },
+        ])));
+        let (tx, rx) = crossbeam_channel::unbounded();
+
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        let mut events = rx.try_iter().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [CoreEvent::PartialDraft { stable, tentative }] if stable == "hello " && tentative == "wor"
+            ),
+            "got {events:?}"
+        );
+
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        events = rx.try_iter().collect::<Vec<_>>();
+        assert!(
+            matches!(
+                events.as_slice(),
+                [CoreEvent::Final { text, .. }] if text == "hello world"
+            ),
+            "got {events:?}"
+        );
+        assert_eq!(controller.draft_polls, 2);
     }
 
     /// A typer that remembers what it was asked to type.
