@@ -78,6 +78,12 @@ pub enum Command {
     /// Install or replace the voice-activity segmenter (Silero VAD).
     /// `None` detaches it: endpoints then come from the engines alone.
     SetSegmenter(Option<Box<dyn avoxado_core::Segmenter>>),
+    /// Install the human-input watcher (any-key + pointer activity).
+    /// Revision runs only while one is connected — no watcher, no
+    /// tail rewriting (ADR-0001 §4's hard rule).
+    SetActivityWatcher(Option<crossbeam_channel::Receiver<avoxado_keywatch::TriggerEvent>>),
+    /// Allow or forbid tail revision (config `continuous.revision_enabled`).
+    SetRevisionEnabled(bool),
     /// Stop the controller thread.
     Shutdown,
 }
@@ -215,10 +221,20 @@ struct Controller {
     #[cfg(feature = "continuous")]
     speech_active: bool,
     /// The draft planner (ADR-0001's committed+tail model). In T5 mode
-    /// it tracks commits and measures drift; revision steps arrive with
-    /// the M3 injection tiers.
+    /// it tracks commits; with revision on it drives tail rewrites.
     #[cfg(feature = "continuous")]
     planner: avoxado_draft::RevisionPlanner,
+    /// Human-input watcher (any-key + pointer activity), when one is
+    /// connected. Its presence gates revision (ADR-0001 §4).
+    #[cfg(feature = "continuous")]
+    activity: Option<crossbeam_channel::Receiver<avoxado_keywatch::TriggerEvent>>,
+    /// Config permission for tail revision.
+    #[cfg(feature = "continuous")]
+    revision_enabled: bool,
+    /// Sticky per-session suspension: a user keystroke or a failed
+    /// revision drops the session to append-only until the next start.
+    #[cfg(feature = "continuous")]
+    revision_suspended: bool,
     /// Capture handle while listening (dropped to stop the stream).
     #[cfg(feature = "mic")]
     capture: Option<avoxado_audio::Capture>,
@@ -264,6 +280,12 @@ impl Controller {
             speech_active: false,
             #[cfg(feature = "continuous")]
             planner: avoxado_draft::RevisionPlanner::new(),
+            #[cfg(feature = "continuous")]
+            activity: None,
+            #[cfg(feature = "continuous")]
+            revision_enabled: false,
+            #[cfg(feature = "continuous")]
+            revision_suspended: false,
             capture: None,
             capture_started: std::time::Instant::now(),
             capture_ui,
@@ -302,6 +324,12 @@ impl Controller {
             speech_active: false,
             #[cfg(feature = "continuous")]
             planner: avoxado_draft::RevisionPlanner::new(),
+            #[cfg(feature = "continuous")]
+            activity: None,
+            #[cfg(feature = "continuous")]
+            revision_enabled: false,
+            #[cfg(feature = "continuous")]
+            revision_suspended: false,
             capture_placeholder: (),
         }
     }
@@ -367,6 +395,7 @@ impl Controller {
             self.draft_polls = 0;
             self.draft_decode_us = 0;
             self.speech_active = false;
+            self.revision_suspended = false;
             self.planner.reset();
         }
         if let Some(vad) = self.segmenter.as_mut() {
@@ -534,6 +563,23 @@ impl Controller {
                         text: text.clone(),
                         latency_ms: latency,
                     });
+                    #[cfg(feature = "continuous")]
+                    if self.revising() {
+                        // The tail is already displayed in the target:
+                        // the final rewrites it in place instead of
+                        // appending a duplicate.
+                        let step = self.planner.finalize(&text);
+                        self.apply_step(step, events);
+                    } else {
+                        if let Err(e) = self.typer.type_text(&text) {
+                            let _ = events.send(CoreEvent::Error {
+                                message: format!("typing failed: {e}"),
+                            });
+                        } else {
+                            self.planner.commit(&text);
+                        }
+                    }
+                    #[cfg(not(feature = "continuous"))]
                     if let Err(e) = self.typer.type_text(&text) {
                         let _ = events.send(CoreEvent::Error {
                             message: format!("typing failed: {e}"),
@@ -576,6 +622,52 @@ impl Controller {
     /// Swap the active engine (already-built instance).
     fn swap_engine(&mut self, engine: Box<dyn Transcriber>) {
         self.engine = Some(engine);
+    }
+
+    /// Is the revision tier active right now? Config permission AND a
+    /// connected human-input watcher AND not suspended this session —
+    /// the ADR-0001 §4 hard rule: no watcher, no tail rewriting.
+    #[cfg(feature = "continuous")]
+    fn revising(&self) -> bool {
+        self.revision_enabled && !self.revision_suspended && self.activity.is_some()
+    }
+
+    /// The human typed (or clicked into another window): freeze the tail
+    /// exactly as displayed — never rewrite, never delete — advance the
+    /// boundary, and drop to append-only for the rest of the session.
+    #[cfg(feature = "continuous")]
+    fn on_human_input(&mut self) {
+        if !self.revising() {
+            return;
+        }
+        self.revision_suspended = true;
+        self.planner.yield_to_user();
+        tracing::info!("human input detected: tail frozen, revision off for this session");
+    }
+
+    /// Apply a revision step through the typer. Any failure suspends
+    /// revision for the session and resets the planner: the target's
+    /// real state is unknowable after a half-applied rewrite, so
+    /// honest append-only beats guessing.
+    #[cfg(feature = "continuous")]
+    fn apply_step(
+        &mut self,
+        step: avoxado_draft::Step,
+        events: &crossbeam_channel::Sender<CoreEvent>,
+    ) {
+        use avoxado_draft::Step;
+        match step {
+            Step::Steady | Step::Commit => {}
+            Step::Revise { backspaces, insert } | Step::Finalize { backspaces, insert } => {
+                if let Err(e) = self.typer.revise(backspaces, &insert) {
+                    let _ = events.send(CoreEvent::Error {
+                        message: format!("revision failed, falling back to append-only: {e}"),
+                    });
+                    self.revision_suspended = true;
+                    self.planner.reset();
+                }
+            }
+        }
     }
 
     /// Turn the draft pipeline on or off. A streaming-zipformer model
@@ -716,6 +808,10 @@ fn run_loop(
         #[cfg(feature = "mic")]
         capture_ui,
     );
+    // The human-input watcher lives in a loop-local (the select borrows
+    // it); `SetActivityWatcher` updates both this and the controller.
+    #[cfg(feature = "continuous")]
+    let mut activity = controller.activity.take();
     let _ = events.send(CoreEvent::State(SessionState::Idle));
 
     loop {
@@ -724,6 +820,8 @@ fn run_loop(
         let cmd_op = select.recv(&commands);
         let trigger_op = trigger.as_ref().map(|t| select.recv(t));
         let toggle_op = toggle.as_ref().map(|t| select.recv(t));
+        #[cfg(feature = "continuous")]
+        let activity_op = activity.as_ref().map(|a| select.recv(a));
         // Audio is NOT selected: capture chunks arrive every ~16 ms, so a
         // cheap poll-drain after each wakeup (timeout 100 ms) is simpler
         // and the bounded channel absorbs bursts.
@@ -805,6 +903,27 @@ fn run_loop(
 
                 Ok(Command::SetSegmenter(segmenter)) => {
                     controller.segmenter = segmenter;
+                }
+                Ok(Command::SetActivityWatcher(receiver)) => {
+                    #[cfg(feature = "continuous")]
+                    {
+                        controller.activity = receiver.clone();
+                        activity = receiver;
+                    }
+                    #[cfg(not(feature = "continuous"))]
+                    {
+                        let _ = receiver;
+                    }
+                }
+                Ok(Command::SetRevisionEnabled(enabled)) => {
+                    #[cfg(feature = "continuous")]
+                    {
+                        controller.revision_enabled = enabled;
+                    }
+                    #[cfg(not(feature = "continuous"))]
+                    {
+                        let _ = enabled;
+                    }
                 }
                 Ok(Command::SetContinuous(enabled)) => {
                     #[cfg(feature = "continuous")]
@@ -891,6 +1010,25 @@ fn run_loop(
                     // Watcher gone: prune on the next iteration.
                     trigger = None;
                     controller.hold_trigger(false, &events);
+                }
+            }
+            continue;
+        }
+
+        // Human input (any keystroke, any click): the revision tier's
+        // kill switch. The tail freezes exactly as displayed and the
+        // session drops to append-only (ADR-0001 §4).
+        #[cfg(feature = "continuous")]
+        if let Some(activity_op) = activity_op
+            && ready.index() == activity_op
+            && let Some(rx) = activity.as_ref()
+        {
+            match ready.recv(rx) {
+                Ok(_) => controller.on_human_input(),
+                // Watcher gone: no watcher, no revision (hard rule).
+                Err(_) => {
+                    activity = None;
+                    controller.activity = None;
                 }
             }
             continue;
@@ -992,13 +1130,28 @@ fn process_slice(
                     stable: stable.clone(),
                     tentative: tentative.clone(),
                 });
-                // T5 tracking: drift metrics only — nothing here is
-                // injected until an endpoint commits it.
                 let mut full = stable;
                 full.push_str(&tentative);
-                controller.planner.observe_draft(&full);
+                if controller.revising() {
+                    // Revision tier (ADR-0001 T3): the tail lives in the
+                    // target and is rewritten in place per hypothesis.
+                    let step = controller.planner.observe(&full);
+                    controller.apply_step(step, events);
+                } else {
+                    // T5 tracking: drift metrics only — nothing here is
+                    // injected until an endpoint commits it.
+                    controller.planner.observe_draft(&full);
+                }
             }
-            type_streamed_finals(controller, events, finals);
+            if controller.revising() {
+                // Revision finals: refine, announce, then fold into the
+                // planner — a Finalize step rewrites the displayed tail
+                // (no type_text: the revise already put the text in);
+                // a Commit step means it already matched.
+                revise_streamed_finals(controller, events, finals);
+            } else {
+                type_streamed_finals(controller, events, finals);
+            }
         } else {
             controller.stream = None;
         }
@@ -1028,7 +1181,36 @@ fn finalize_segment(controller: &mut Controller, events: &crossbeam_channel::Sen
     let final_text = slot.flush().ok().flatten();
     controller.stream = Some(slot);
     if let Some(text) = final_text {
-        type_streamed_finals(controller, events, vec![text]);
+        if controller.revising() {
+            revise_streamed_finals(controller, events, vec![text]);
+        } else {
+            type_streamed_finals(controller, events, vec![text]);
+        }
+    }
+}
+
+/// Endpoint finals in the revision tier: refine, announce, and fold the
+/// text into the planner. A Finalize step rewrites the displayed tail
+/// through `Typer::revise` — the injection already happened, so there is
+/// deliberately no `type_text` here.
+#[cfg(all(feature = "mic", feature = "continuous"))]
+fn revise_streamed_finals(
+    controller: &mut Controller,
+    events: &crossbeam_channel::Sender<CoreEvent>,
+    finals: Vec<String>,
+) {
+    for text in finals {
+        controller.streamed_any = true;
+        let text = controller.refine(text);
+        if text.is_empty() {
+            continue;
+        }
+        let _ = events.send(CoreEvent::Final {
+            text: text.clone(),
+            latency_ms: 0,
+        });
+        let step = controller.planner.finalize(&text);
+        controller.apply_step(step, events);
     }
 }
 
@@ -1134,6 +1316,31 @@ pub fn build_streaming(
         }
         // Everything else stays on the legacy slots for now.
         _ => Ok(None),
+    }
+}
+
+/// Install the human-input watcher and the revision permission from the
+/// saved settings. The watcher is a session-lifetime singleton — it is
+/// deliberately leaked (the session thread outlives everything anyway),
+/// mirroring the tray thread's lifecycle.
+pub fn configure_revision(session: &Session, cfg: &avoxado_core::ContinuousCfg) {
+    session.send(Command::SetRevisionEnabled(cfg.revision_enabled));
+    if !cfg.enabled || !cfg.revision_enabled {
+        return;
+    }
+    let (sender, receiver) = crossbeam_channel::bounded(16);
+    match avoxado_keywatch::spawn_activity_watcher(sender) {
+        Ok(watcher) => {
+            std::mem::forget(watcher);
+            session.send(Command::SetActivityWatcher(Some(receiver)));
+        }
+        Err(error) => {
+            // No watcher, no revision (ADR-0001 §4's hard rule).
+            tracing::info!(
+                error = %error,
+                "no human-input watcher: continuous sessions stay append-only"
+            );
+        }
     }
 }
 
@@ -1492,6 +1699,167 @@ mod tests {
         // committed prefix (ADR-0001 §1, monotonic).
         assert_eq!(controller.planner.committed(), "hello world");
         assert_eq!(controller.planner.tail(), "");
+    }
+
+    /// A typer that records both injection routes and can fail revises.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct ScriptedReviseTyper {
+        log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        fail_revise: bool,
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl Typer for ScriptedReviseTyper {
+        fn type_text(&mut self, text: &str) -> avoxado_core::Result<()> {
+            self.log.lock().unwrap().push(format!("type:{text}"));
+            Ok(())
+        }
+        fn tap(&mut self, _: avoxado_core::SynthKey) -> avoxado_core::Result<()> {
+            Ok(())
+        }
+        fn revise(&mut self, backspaces: usize, insert: &str) -> avoxado_core::Result<()> {
+            if self.fail_revise {
+                return Err(avoxado_core::Error::Model("scripted failure".to_owned()));
+            }
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("revise:{backspaces}+{insert}"));
+            Ok(())
+        }
+    }
+
+    /// The revision tier: partials rewrite the tail through `revise`
+    /// (never type_text), finals fold through `finalize`, and a human
+    /// keystroke freezes the tail and drops the session to append-only.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn revision_revises_freezes_on_human_input() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller = Controller::new(
+            None,
+            Box::new(ScriptedReviseTyper {
+                log: std::sync::Arc::clone(&log),
+                fail_revise: false,
+            }),
+            None,
+            None,
+        );
+        controller.revision_enabled = true;
+        let (activity_tx, activity_rx) = crossbeam_channel::bounded(16);
+        controller.activity = Some(activity_rx);
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![
+            avoxado_core::Hypothesis {
+                stable: Some("hello ".to_owned()),
+                tentative: Some("wor".to_owned()),
+                finals: vec![],
+                is_final: false,
+            },
+            avoxado_core::Hypothesis {
+                stable: Some("hello ".to_owned()),
+                tentative: Some("world".to_owned()),
+                finals: vec![],
+                is_final: false,
+            },
+            avoxado_core::Hypothesis {
+                stable: None,
+                tentative: None,
+                // The endpoint final differs from the displayed tail
+                // (a period landed): exercises the Finalize path.
+                finals: vec!["hello world.".to_owned()],
+                is_final: true,
+            },
+        ])));
+        let (tx, _rx) = crossbeam_channel::unbounded();
+
+        // First hypothesis: the whole tail is new text (0 backspaces).
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        // Second: pure growth — 0 backspaces, insert the divergence.
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            !entries.iter().any(|e| e.starts_with("type:")),
+            "revision mode must not type_text partials: {entries:?}"
+        );
+        assert!(
+            entries.contains(&"revise:0+hello wor".to_owned()),
+            "got {entries:?}"
+        );
+        assert!(
+            entries.contains(&"revise:0+ld".to_owned()),
+            "got {entries:?}"
+        );
+
+        // The endpoint final differs from the displayed tail by the
+        // period: one atomic Finalize (0 backspaces, "." typed).
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            entries.contains(&"revise:0+.".to_owned()),
+            "got {entries:?}"
+        );
+        assert_eq!(controller.planner.committed(), "hello world.");
+        assert_eq!(controller.planner.tail(), "");
+
+        // A human keystroke freezes the tail and suspends revision.
+        // (Nothing is in the tail here — it committed cleanly — so the
+        // boundary just advances.)
+        let _ = activity_tx.send(avoxado_keywatch::TriggerEvent { pressed: true });
+        controller.on_human_input();
+        assert!(!controller.revising());
+        assert_eq!(controller.planner.committed(), "hello world.");
+    }
+
+    /// A failed revise suspends revision for the session (sticky) and
+    /// later finals fall back to honest append-only typing.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn revision_failure_degrades_to_append_only() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller = Controller::new(
+            None,
+            Box::new(ScriptedReviseTyper {
+                log: std::sync::Arc::clone(&log),
+                fail_revise: true,
+            }),
+            None,
+            None,
+        );
+        controller.revision_enabled = true;
+        let (_, activity_rx) = crossbeam_channel::bounded(16);
+        controller.activity = Some(activity_rx);
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![
+            avoxado_core::Hypothesis {
+                stable: Some("hello ".to_owned()),
+                tentative: Some("wor".to_owned()),
+                finals: vec![],
+                is_final: false,
+            },
+            avoxado_core::Hypothesis {
+                stable: None,
+                tentative: None,
+                finals: vec!["hello world".to_owned()],
+                is_final: true,
+            },
+        ])));
+        let (tx, _rx) = crossbeam_channel::unbounded();
+
+        // The first revise fails: sticky suspension + planner reset.
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        assert!(!controller.revising());
+
+        // The final now takes the T5 path: type_text, not revise.
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            entries.contains(&"type:hello world".to_owned()),
+            "got {entries:?}"
+        );
+        assert!(
+            !entries.iter().any(|e| e.starts_with("revise:")),
+            "{entries:?}"
+        );
     }
 
     /// A typer that remembers what it was asked to type.

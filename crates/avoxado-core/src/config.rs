@@ -133,6 +133,10 @@ pub struct ContinuousCfg {
     /// Trailing-silence hangover in milliseconds before a segment
     /// closes (clamped to 300–600 in the engine).
     pub silence_ms: u32,
+    /// Allow in-place revision of the tentative tail (Tier 3). Only
+    /// takes effect when the human-input watcher is available — without
+    /// it, sessions run append-only no matter what this says.
+    pub revision_enabled: bool,
 }
 
 impl Default for ContinuousCfg {
@@ -141,6 +145,7 @@ impl Default for ContinuousCfg {
             enabled: false,
             vad_sensitivity: 2,
             silence_ms: 400,
+            revision_enabled: true,
         }
     }
 }

@@ -232,3 +232,11 @@ mod tests {
         );
     }
 }
+
+/// Human-input watcher: arrives with the Windows revision tier (PR-7).
+/// Until then revision stays off and sessions run append-only.
+pub fn spawn_activity_watcher(_sender: Sender<TriggerEvent>) -> Result<Watcher> {
+    Err(Error::Unavailable(
+        "the Windows activity watcher has not landed yet".to_owned(),
+    ))
+}
