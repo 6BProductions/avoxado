@@ -247,6 +247,9 @@ fn print_event(event: &avoxado_core::CoreEvent) {
     match event {
         CoreEvent::State(state) => println!("state: {state:?}"),
         CoreEvent::Partial { text } => println!("… {text}"),
+        CoreEvent::PartialDraft { stable, tentative } => {
+            println!("… {}[{}]", stable, tentative)
+        }
         CoreEvent::Final { text, .. } => println!("▶ {text}"),
         CoreEvent::MicLevel { level } => {
             let bars = (level * 20.0) as usize;

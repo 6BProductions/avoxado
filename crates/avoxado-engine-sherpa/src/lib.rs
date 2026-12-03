@@ -13,6 +13,10 @@
 //! ambiguous layouts (offline vs streaming zipformer share filenames) are
 //! disambiguated by the catalog-installed manifest.
 
+mod stream;
+
+pub use stream::ZipformerStream;
+
 use std::path::{Path, PathBuf};
 
 use avoxado_core::{ModelInfo, ModelKind, Transcriber, Transcript};
@@ -327,6 +331,15 @@ impl Transcriber for StreamingTranscriber {
     /// Streaming engines consume audio incrementally.
     fn is_streaming(&self) -> bool {
         true
+    }
+}
+
+impl StreamingTranscriber {
+    /// Discard the live segment without decoding it: a fresh stream for
+    /// the next utterance (the [`StreamingBackend`](avoxado_core::StreamingBackend)
+    /// adapter's reset path; `flush` decodes, this throws away).
+    pub fn reset(&mut self) {
+        self.stream = self.recognizer.create_stream();
     }
 }
 

@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 avoxado-core.workspace = true
+# LocalAgreement-2 stabilization for the streaming backend adapter.
+avoxado-draft.workspace = true
 avoxado-models.workspace = true
 sherpa-onnx.workspace = true
 thiserror.workspace = true

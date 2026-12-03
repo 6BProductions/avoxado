@@ -292,6 +292,10 @@ pub struct App {
     last_latency_ms: u64,
     /// Live streaming hypothesis (cyan text in the transcript bubble).
     partial_text: Option<String>,
+    /// Continuous-dictation draft: the agreed prefix (ink) and the
+    /// revisable tail (dimmed), from `PartialDraft` events.
+    draft_stable: Option<String>,
+    draft_tentative: Option<String>,
     /// Press-to-talk press timestamp on the hero button (click vs hold).
 
     // --- plug-ins ---
@@ -530,6 +534,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         update_popped_up: None,
         last_latency_ms: 0,
         partial_text: None,
+        draft_stable: None,
+        draft_tentative: None,
     };
     // Starts the check thread only if the settings allow it (nothing is
     // asked of the user before that).
@@ -1209,7 +1215,16 @@ impl App {
             had_activity = true;
             match event {
                 CoreEvent::State(state) => self.on_state(state),
-                CoreEvent::Partial { text } => self.partial_text = Some(text),
+                CoreEvent::Partial { text } => {
+                    self.partial_text = Some(text);
+                    self.draft_stable = None;
+                    self.draft_tentative = None;
+                }
+                CoreEvent::PartialDraft { stable, tentative } => {
+                    self.partial_text = None;
+                    self.draft_stable = Some(stable);
+                    self.draft_tentative = Some(tentative);
+                }
                 CoreEvent::Final { text, latency_ms } => {
                     self.last_latency_ms = latency_ms;
                     self.partial_text = None;
@@ -1315,6 +1330,8 @@ impl App {
     fn on_state(&mut self, state: SessionState) {
         if state == SessionState::Idle {
             self.partial_text = None;
+            self.draft_stable = None;
+            self.draft_tentative = None;
         } else if state == SessionState::Listening && self.state != SessionState::Listening {
             self.session_error = None;
         }
