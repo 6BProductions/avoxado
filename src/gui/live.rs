@@ -307,8 +307,18 @@ fn draw_transcript_panel(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                             "Cleanup rules only — punctuation restoration needs an active \
                              English model"
                         }
-                        PunctuationSupport::NotInstalled => {
+                        // Only promise a download while the catalog
+                        // actually lists the model (it is held back
+                        // until a freely licensed one is pinned).
+                        PunctuationSupport::NotInstalled
+                            if crate::catalog::CATALOG
+                                .iter()
+                                .any(|entry| entry.role == crate::catalog::Role::Punctuate) =>
+                        {
                             "Cleanup rules only — install English Punctuation from Models"
+                        }
+                        PunctuationSupport::NotInstalled => {
+                            "Cleanup rules only — no freely licensed punctuation model yet"
                         }
                     }
                 };

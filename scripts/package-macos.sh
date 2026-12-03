@@ -8,7 +8,10 @@ if [[ "$(uname -s)" != Darwin ]]; then
     exit 1
 fi
 
-cargo build --release --locked --no-default-features --features gui
+# Same feature set as the Windows release and the non-Linux CI matrix:
+# no sherpa lane, and `continuous` named explicitly because
+# --no-default-features drops it.
+cargo build --release --locked --no-default-features --features gui,continuous
 build_dir="${CARGO_TARGET_DIR:-target}/release"
 bundle="$build_dir/Avoxado.app"
 version="$("$build_dir/avoxado" --version)"

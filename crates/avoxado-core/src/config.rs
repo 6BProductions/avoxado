@@ -131,11 +131,14 @@ pub struct ContinuousCfg {
     /// Silero speech-probability threshold 0.6 / 0.5 / 0.35.
     pub vad_sensitivity: u8,
     /// Trailing-silence hangover in milliseconds before a segment
-    /// closes (clamped to 300–600 in the engine).
+    /// closes (clamped to 300–3 000; see [`ContinuousCfg::vad_silence_seconds`]).
     pub silence_ms: u32,
-    /// Allow in-place revision of the tentative tail (Tier 3). Only
-    /// takes effect when the human-input watcher is available — without
-    /// it, sessions run append-only no matter what this says.
+    /// Allow in-place correction of the words still being spoken
+    /// ("Correct text in place"). Off by default and opt-in: it is the
+    /// one part of live dictation that rewrites text already sitting in
+    /// the target window. It only takes effect when the human-input
+    /// watcher is available — without it, sessions run append-only no
+    /// matter what this says.
     pub revision_enabled: bool,
     /// Registry name of an offline model that re-decodes each finished
     /// segment for the final text (Tier B). `None` = finals come from
@@ -150,7 +153,7 @@ impl Default for ContinuousCfg {
             enabled: false,
             vad_sensitivity: 2,
             silence_ms: 400,
-            revision_enabled: true,
+            revision_enabled: false,
             refine_model: None,
         }
     }
