@@ -424,7 +424,7 @@ found are listed here so the record says what was actually fixed.
 | [C] `BatchStream` | Not built. Offline-transducer and SenseVoice models keep batch behavior with live dictation on. |
 | [D] LocalAgreement-2 | Done. |
 | [E] `RevisionPlanner` + property tests | Done. |
-| [F] T5 append-only typing | Done — the default. Consecutive sentences keep a word gap (engines trim their finals; they met as "world.How"). |
+| [F] T5 append-only typing | Done — the default, and **verified on real hardware** (Linux, 2026-12-03, v0.5.67: real microphone, real target window, sentences typed as spoken). Consecutive sentences keep a word gap (engines trim their finals; they met as "world.How"). |
 | [F] T3 / T2 / T1 in-place correction | Implemented (Linux uinput, Windows SendInput, macOS AX) and **opt-in** ("Correct text in place"): compile-verified on all three, never run on real hardware. |
 | [F] human-input yield | Done on all three platforms. The watcher starts with the toggles (not only at app start) and at most once per process. |
 | [F] T4 clipboard tier, target classes, re-anchor | Not built (the Linux paste path restores the clipboard). |
@@ -435,13 +435,18 @@ found are listed here so the record says what was actually fixed.
 | §8 WER vs offline oracle | **Not measured; the harness is not built.** |
 | Session start / model switch / daemon | Fixed: `start()` refused a pipeline-slot model (it checked the legacy slot only), and the daemon loaded the legacy engine regardless of the mode. |
 
-**Not verified anywhere yet:** a real microphone, a real target window,
-real decoder latency, real text quality. The toggle is labelled
-experimental and is off by default for that reason, and it is offered on
-Linux builds only — the voice-activity model the pipeline segments with
-ships with the ONNX lane.
+**Verified since the release:** the default path — real microphone →
+draft HUD → sentences typed into a real target — ran on Linux with
+v0.5.67 on 2026-12-03 and works as designed. Still never exercised on
+real hardware: in-place correction (opt-in, every platform), Windows and
+macOS end to end, and the wayland/X11 breadth of the app matrix.
+Still unmeasured: decoder latency and WER. The toggle stays labelled
+experimental and off by default, and is offered on Linux builds only —
+the voice-activity model the pipeline segments with ships with the ONNX
+lane.
 
-Next, in order: a real-microphone pass on Linux (X11 and Wayland); a way
+Next, in order: a way
 to feed the pipeline from a file so it can be exercised end to end
-without speaking; the WER harness (§8); a freely licensed punctuation
+without speaking; a real-hardware pass of in-place correction; the WER
+harness (§8); a freely licensed punctuation
 model (LICENSES.md §4.6).
