@@ -84,6 +84,9 @@ pub enum Command {
     SetActivityWatcher(Option<crossbeam_channel::Receiver<avoxado_keywatch::TriggerEvent>>),
     /// Allow or forbid tail revision (config `continuous.revision_enabled`).
     SetRevisionEnabled(bool),
+    /// Install or replace the Tier B refiner (an offline engine that
+    /// re-decodes each finished segment for the final text).
+    SetRefiner(Option<Box<dyn Transcriber>>),
     /// Stop the controller thread.
     Shutdown,
 }
@@ -235,6 +238,19 @@ struct Controller {
     /// revision drops the session to append-only until the next start.
     #[cfg(feature = "continuous")]
     revision_suspended: bool,
+    /// Tier B refiner: re-decodes each finished segment (plus carried
+    /// left context) for the final text; the better-of check keeps the
+    /// draft final when the refiner output looks divergent.
+    #[cfg(feature = "continuous")]
+    refiner: Option<Box<dyn Transcriber>>,
+    /// Audio of the open segment (since the last boundary), for the
+    /// refiner's decode. Cleared at every commit.
+    #[cfg(feature = "continuous")]
+    segment_audio: Vec<f32>,
+    /// Left context carried into the next segment's refiner decode
+    /// (ADR §3[B]: 250 ms of trailing audio from the previous segment).
+    #[cfg(feature = "continuous")]
+    left_context: Vec<f32>,
     /// Capture handle while listening (dropped to stop the stream).
     #[cfg(feature = "mic")]
     capture: Option<avoxado_audio::Capture>,
@@ -286,6 +302,12 @@ impl Controller {
             revision_enabled: false,
             #[cfg(feature = "continuous")]
             revision_suspended: false,
+            #[cfg(feature = "continuous")]
+            refiner: None,
+            #[cfg(feature = "continuous")]
+            segment_audio: Vec::new(),
+            #[cfg(feature = "continuous")]
+            left_context: Vec::new(),
             capture: None,
             capture_started: std::time::Instant::now(),
             capture_ui,
@@ -330,6 +352,12 @@ impl Controller {
             revision_enabled: false,
             #[cfg(feature = "continuous")]
             revision_suspended: false,
+            #[cfg(feature = "continuous")]
+            refiner: None,
+            #[cfg(feature = "continuous")]
+            segment_audio: Vec::new(),
+            #[cfg(feature = "continuous")]
+            left_context: Vec::new(),
             capture_placeholder: (),
         }
     }
@@ -915,6 +943,16 @@ fn run_loop(
                         let _ = receiver;
                     }
                 }
+                Ok(Command::SetRefiner(refiner)) => {
+                    #[cfg(feature = "continuous")]
+                    {
+                        controller.refiner = refiner;
+                    }
+                    #[cfg(not(feature = "continuous"))]
+                    {
+                        let _ = refiner;
+                    }
+                }
                 Ok(Command::SetRevisionEnabled(enabled)) => {
                     #[cfg(feature = "continuous")]
                     {
@@ -956,12 +994,29 @@ fn run_loop(
                         #[cfg(not(feature = "continuous"))]
                         String::new()
                     };
-                    controller.engine = None;
                     #[cfg(feature = "continuous")]
                     {
+                        // Which folder is going away: whichever slot
+                        // held the model, so a refiner installed from
+                        // the same folder is freed too (file locks on
+                        // Windows).
+                        let unloaded_path = controller
+                            .engine
+                            .as_ref()
+                            .map(|e| e.info().path.clone())
+                            .or_else(|| controller.stream.as_ref().map(|s| s.info().path.clone()));
                         controller.stream = None;
                         controller.last_record = None;
+                        let same_folder = unloaded_path.is_some()
+                            && controller
+                                .refiner
+                                .as_ref()
+                                .is_some_and(|r| Some(&r.info().path) == unloaded_path.as_ref());
+                        if same_folder {
+                            controller.refiner = None;
+                        }
                     }
+                    controller.engine = None;
                     let _ = events.send(CoreEvent::ModelUnloaded { name });
                 }
                 Ok(Command::StartSession) => controller.start(&events),
@@ -1145,6 +1200,8 @@ fn process_slice(
             controller.stream = slot;
             controller.draft_decode_us += decode_us;
             controller.draft_polls += 1;
+            // The refiner re-decodes this audio at the segment boundary.
+            controller.segment_audio.extend_from_slice(slice);
             if let Some((stable, tentative)) = draft {
                 let _ = events.send(CoreEvent::PartialDraft {
                     stable: stable.clone(),
@@ -1198,14 +1255,69 @@ fn finalize_segment(controller: &mut Controller, events: &crossbeam_channel::Sen
     let Some(mut slot) = controller.stream.take() else {
         return;
     };
-    let final_text = slot.flush().ok().flatten();
+    let draft_final = slot.flush().ok().flatten();
     controller.stream = Some(slot);
+    let final_text = refine_segment(controller, draft_final);
+    // Carry 250 ms of trailing audio into the next segment's decode
+    // (ADR §3[B]) — the refiner sees context across the boundary.
+    let carry = controller.segment_audio.len().min(4_000);
+    controller.left_context.clear();
+    let segment = std::mem::take(&mut controller.segment_audio);
+    controller
+        .left_context
+        .extend_from_slice(&segment[segment.len() - carry..]);
     if let Some(text) = final_text {
         if controller.revising() {
             revise_streamed_finals(controller, events, vec![text]);
         } else {
             type_streamed_finals(controller, events, vec![text]);
         }
+    }
+}
+
+/// Tier B (ADR §3[G]): re-decode the finished segment with the refiner
+/// and keep the better text. The draft final wins when there is no
+/// refiner, the decode blows the 400 ms endpoint budget (backpressure:
+/// skip, never queue), or the outputs diverge wildly (a sanity ratio —
+/// a "better" model that returns a fragment is worse than the draft).
+#[cfg(all(feature = "mic", feature = "continuous"))]
+fn refine_segment(controller: &mut Controller, draft_final: Option<String>) -> Option<String> {
+    let refiner = controller.refiner.as_mut()?;
+    if controller.segment_audio.is_empty() {
+        return draft_final;
+    }
+    let mut context = std::mem::take(&mut controller.left_context);
+    context.extend_from_slice(&controller.segment_audio);
+    let started = std::time::Instant::now();
+    refiner.push(&context);
+    let refiner_text = refiner
+        .flush()
+        .ok()
+        .flatten()
+        .and_then(|t| t.finals.into_iter().next());
+    let decode_ms = started.elapsed().as_millis();
+    if decode_ms > 400 {
+        tracing::info!(decode_ms, "refiner over budget: skipping this segment");
+        return draft_final;
+    }
+    let Some(refiner_text) = refiner_text.filter(|t| !t.is_empty()) else {
+        return draft_final;
+    };
+    match &draft_final {
+        // Sanity ratio: 40%–250% of the draft's length.
+        Some(draft)
+            if {
+                let (a, b) = (
+                    refiner_text.chars().count() as f64,
+                    draft.chars().count() as f64,
+                );
+                !(0.4..=2.5).contains(&(a / b.max(1.0)))
+            } =>
+        {
+            tracing::info!("refiner diverged from the draft: keeping the draft");
+            draft_final
+        }
+        _ => Some(refiner_text),
     }
 }
 
@@ -1336,6 +1448,41 @@ pub fn build_streaming(
         }
         // Everything else stays on the legacy slots for now.
         _ => Ok(None),
+    }
+}
+
+/// Resolve and install the Tier B refiner from the saved settings.
+/// A missing model or a build failure degrades to no refiner (finals
+/// come from the draft engine) with a log line — never an error path.
+pub fn configure_refiner(
+    session: &Session,
+    paths: &avoxado_core::Paths,
+    watch_paths: &[std::path::PathBuf],
+    cfg: &avoxado_core::ContinuousCfg,
+) {
+    let Some(name) = cfg.refine_model.as_deref() else {
+        return;
+    };
+    let registry = avoxado_models::Registry::new(paths, watch_paths);
+    let record = match registry.resolve(name) {
+        Ok(Some(record)) => record,
+        other => {
+            tracing::info!(
+                model = name,
+                error = ?other.err(),
+                "refiner model not found: finals come from the draft engine"
+            );
+            return;
+        }
+    };
+    match build_engine(&record) {
+        Ok(engine) => {
+            tracing::info!(model = name, "tier B refiner installed");
+            session.send(Command::SetRefiner(Some(engine)));
+        }
+        Err(e) => {
+            tracing::info!(model = name, error = %e, "refiner failed to build: skipped");
+        }
     }
 }
 
@@ -1876,6 +2023,123 @@ mod tests {
         assert!(
             !entries.iter().any(|e| e.starts_with("revise:")),
             "{entries:?}"
+        );
+    }
+
+    /// A scripted Tier B refiner: each flush returns the next line.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct ScriptedRefiner(Vec<String>, usize);
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl Transcriber for ScriptedRefiner {
+        fn info(&self) -> &avoxado_core::ModelInfo {
+            unreachable!("the refiner path does not read model metadata");
+        }
+        fn push(&mut self, _: &[f32]) -> avoxado_core::Transcript {
+            avoxado_core::Transcript::default()
+        }
+        fn flush(&mut self) -> avoxado_core::Result<Option<avoxado_core::Transcript>> {
+            let text = self.0.get(self.1).cloned();
+            self.1 += 1;
+            Ok(text.map(|text| avoxado_core::Transcript {
+                finals: vec![text],
+                partial: None,
+            }))
+        }
+        fn wants_segments(&self) -> bool {
+            false
+        }
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    fn refiner_controller(
+        log: &std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        refiner_lines: &[&str],
+        stream_finals: Vec<String>,
+    ) -> Controller {
+        let mut controller = Controller::new(
+            None,
+            Box::new(ScriptedReviseTyper {
+                log: std::sync::Arc::clone(log),
+                fail_revise: false,
+            }),
+            None,
+            None,
+        );
+        controller.refiner = Some(Box::new(ScriptedRefiner(
+            refiner_lines.iter().map(|s| (*s).to_owned()).collect(),
+            0,
+        )));
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![
+            avoxado_core::Hypothesis {
+                stable: None,
+                tentative: None,
+                finals: stream_finals,
+                is_final: true,
+            },
+        ])));
+        controller.segment_audio = vec![0.1; 1_000];
+        controller
+    }
+
+    /// Tier B: a sane refiner final replaces the draft final.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn refiner_output_replaces_a_sane_draft() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller =
+            refiner_controller(&log, &["the accurate text"], vec!["the text".to_owned()]);
+        let (tx, _rx) = crossbeam_channel::unbounded();
+
+        finalize_segment(&mut controller, &tx);
+
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            entries.contains(&"type:the accurate text".to_owned())
+                || entries.contains(&"revise:+the accurate text".to_owned()),
+            "got {entries:?}"
+        );
+        // The segment audio became the carried left context.
+        assert_eq!(controller.segment_audio.len(), 0);
+        assert_eq!(controller.left_context.len(), 1_000);
+    }
+
+    /// A divergent refiner output (a fragment) loses to the draft.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn divergent_refiner_output_loses_to_the_draft() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller =
+            refiner_controller(&log, &["the"], vec!["the whole sentence".to_owned()]);
+        let (tx, _rx) = crossbeam_channel::unbounded();
+
+        finalize_segment(&mut controller, &tx);
+
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            entries.contains(&"type:final words".to_owned()),
+            "draft final must win against a fragment: {entries:?}"
+        );
+        assert!(
+            !entries.iter().any(|e| e.ends_with("the")),
+            "fragment must not be typed: {entries:?}"
+        );
+    }
+
+    /// An empty refiner output keeps the draft final.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn empty_refiner_output_keeps_the_draft() {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller = refiner_controller(&log, &[""], vec!["unused".to_owned()]);
+        let (tx, _rx) = crossbeam_channel::unbounded();
+
+        finalize_segment(&mut controller, &tx);
+
+        let entries = log.lock().unwrap().clone();
+        assert!(
+            entries.contains(&"type:final words".to_owned()),
+            "empty refiner output keeps the draft: {entries:?}"
         );
     }
 
