@@ -381,3 +381,11 @@ mod tests {
         assert_eq!(carbon_modifiers(Modifiers::default()), 0);
     }
 }
+
+/// Human-input watcher: arrives with the macOS revision tier (PR-7).
+/// Until then revision stays off and sessions run append-only.
+pub fn spawn_activity_watcher(_sender: Sender<TriggerEvent>) -> Result<Watcher> {
+    Err(Error::Unavailable(
+        "the macOS activity watcher has not landed yet".to_owned(),
+    ))
+}

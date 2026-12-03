@@ -21,13 +21,15 @@ mod windows;
 
 pub use hotkey::{HotKey, Key, Modifiers};
 #[cfg(target_os = "linux")]
-pub use linux::{ToggleWatcher, Watcher, key_code, spawn_watcher};
+pub use linux::{ToggleWatcher, Watcher, key_code, spawn_activity_watcher, spawn_watcher};
 #[cfg(target_os = "macos")]
-pub use macos::{ToggleWatcher, request_hold_access, spawn_toggle, spawn_watcher};
+pub use macos::{
+    ToggleWatcher, request_hold_access, spawn_activity_watcher, spawn_toggle, spawn_watcher,
+};
 #[cfg(any(windows, target_os = "macos"))]
 pub use polling::Watcher;
 #[cfg(windows)]
-pub use windows::{ToggleWatcher, spawn_toggle, spawn_watcher};
+pub use windows::{ToggleWatcher, spawn_activity_watcher, spawn_toggle, spawn_watcher};
 
 #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 pub struct Watcher;
