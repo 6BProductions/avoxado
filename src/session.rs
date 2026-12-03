@@ -34,6 +34,12 @@ const MIN_SILENCE_SAMPLES: usize = 4_000; // 250 ms at 16 kHz
 /// processors and engines, read out of the capture ring.
 #[cfg(feature = "mic")]
 const DRAIN_FRAMES: usize = 512;
+/// Ceiling on the per-segment audio kept for the Tier B refiner: one
+/// windowed-lane window (25 s at 16 kHz). The VAD clears it at every
+/// sentence; without one it would grow for the whole session, and no
+/// refiner can use more than a segment anyway.
+#[cfg(all(feature = "mic", feature = "continuous"))]
+const SEGMENT_AUDIO_CAP: usize = 400_000;
 
 /// Commands the controller accepts (daemon, GUI, future switchboard).
 /// Several variants exist for the GUI front-end that lands next; the
@@ -200,6 +206,10 @@ struct Controller {
     /// closed final during this session: a clean stop then needs no
     /// "nothing recognized" error even if the tail flush is empty.
     streamed_any: bool,
+    /// The last character in the target that Avoxado knows it put (or
+    /// left) there this session. Decides whether the next sentence needs
+    /// a space in front — see [`Controller::with_word_gap`].
+    typed_tail_char: Option<char>,
     /// Continuous-dictation slots (feature `continuous`). When on, a
     /// streaming-zipformer model loads into `stream` (the stabilized
     /// draft pipeline) instead of the legacy `engine` slot; exactly one
@@ -219,10 +229,6 @@ struct Controller {
     draft_decode_us: u128,
     /// Voice-activity segmenter when one is installed (Silero VAD).
     segmenter: Option<Box<dyn avoxado_core::Segmenter>>,
-    /// Latest VAD speech state (drives the windowed lane's decode gate
-    /// and VAD-driven segment finalization).
-    #[cfg(feature = "continuous")]
-    speech_active: bool,
     /// The draft planner (ADR-0001's committed+tail model). In T5 mode
     /// it tracks commits; with revision on it drives tail rewrites.
     #[cfg(feature = "continuous")]
@@ -281,6 +287,7 @@ impl Controller {
             raw_peak: 0.0,
             buffer: Vec::new(),
             streamed_any: false,
+            typed_tail_char: None,
             #[cfg(feature = "continuous")]
             continuous: false,
             #[cfg(feature = "continuous")]
@@ -292,8 +299,6 @@ impl Controller {
             #[cfg(feature = "continuous")]
             draft_decode_us: 0,
             segmenter: None,
-            #[cfg(feature = "continuous")]
-            speech_active: false,
             #[cfg(feature = "continuous")]
             planner: avoxado_draft::RevisionPlanner::new(),
             #[cfg(feature = "continuous")]
@@ -331,6 +336,7 @@ impl Controller {
             raw_peak: 0.0,
             buffer: Vec::new(),
             streamed_any: false,
+            typed_tail_char: None,
             #[cfg(feature = "continuous")]
             continuous: false,
             #[cfg(feature = "continuous")]
@@ -342,8 +348,6 @@ impl Controller {
             #[cfg(feature = "continuous")]
             draft_decode_us: 0,
             segmenter: None,
-            #[cfg(feature = "continuous")]
-            speech_active: false,
             #[cfg(feature = "continuous")]
             planner: avoxado_draft::RevisionPlanner::new(),
             #[cfg(feature = "continuous")]
@@ -368,7 +372,7 @@ impl Controller {
         if self.state == SessionState::Listening {
             return;
         }
-        if self.engine.is_none() {
+        if !self.has_active_model() {
             let _ = events.send(CoreEvent::Error {
                 message: "no model loaded — open the Models screen and download or \
                          activate one first"
@@ -418,13 +422,17 @@ impl Controller {
             processor.reset();
         }
         self.streamed_any = false;
+        self.typed_tail_char = None;
         #[cfg(feature = "continuous")]
         {
             self.draft_polls = 0;
             self.draft_decode_us = 0;
-            self.speech_active = false;
             self.revision_suspended = false;
             self.planner.reset();
+            // A new session listens from the first frame: a gate the
+            // VAD closed at the end of the last one must not keep the
+            // backend from decoding now.
+            set_stream_gate(self, true);
         }
         if let Some(vad) = self.segmenter.as_mut() {
             vad.reset();
@@ -591,27 +599,37 @@ impl Controller {
                         text: text.clone(),
                         latency_ms: latency,
                     });
+                    // What goes into the target: the final, with a word
+                    // gap in front when earlier sentences of this session
+                    // ended without one.
+                    let typed = self.with_word_gap(&text);
                     #[cfg(feature = "continuous")]
                     if self.revising() {
                         // The tail is already displayed in the target:
                         // the final rewrites it in place instead of
                         // appending a duplicate.
-                        let step = self.planner.finalize(&text);
+                        let step = self.planner.finalize(&typed);
                         self.apply_step(step, events);
+                        if !self.revision_suspended {
+                            self.typed_tail_char = text.chars().last();
+                        }
                     } else {
-                        if let Err(e) = self.typer.type_text(&text) {
+                        if let Err(e) = self.typer.type_text(&typed) {
                             let _ = events.send(CoreEvent::Error {
                                 message: format!("typing failed: {e}"),
                             });
                         } else {
-                            self.planner.commit(&text);
+                            self.planner.commit(&typed);
+                            self.typed_tail_char = text.chars().last();
                         }
                     }
                     #[cfg(not(feature = "continuous"))]
-                    if let Err(e) = self.typer.type_text(&text) {
+                    if let Err(e) = self.typer.type_text(&typed) {
                         let _ = events.send(CoreEvent::Error {
                             message: format!("typing failed: {e}"),
                         });
+                    } else {
+                        self.typed_tail_char = text.chars().last();
                     }
                 }
                 Some(Ok(_)) if self.streamed_any => {
@@ -647,6 +665,34 @@ impl Controller {
         }
     }
 
+    /// Whether a session can start: a model sits in one of the two
+    /// slots. Under the draft pipeline a model lives in `stream` alone,
+    /// so an `engine.is_none()` test here once refused to start those.
+    /// Only `start` asks, and only a build with capture has a real one.
+    #[cfg_attr(not(feature = "mic"), allow(dead_code))]
+    fn has_active_model(&self) -> bool {
+        #[cfg(feature = "continuous")]
+        if self.stream.is_some() {
+            return true;
+        }
+        self.engine.is_some()
+    }
+
+    /// The text as it must be typed to follow what is already in the
+    /// target. Engines trim their finals, and a session types several
+    /// of them one after another, so two sentences would otherwise meet
+    /// with nothing between them ("world.How"). A space goes in when the
+    /// last known character needs one and the text does not bring its
+    /// own; the announced text is unaffected.
+    #[cfg(feature = "mic")]
+    fn with_word_gap(&self, text: &str) -> String {
+        let gap = match self.typed_tail_char {
+            Some(last) if word_gap_after(last) && !text.starts_with(char::is_whitespace) => " ",
+            _ => "",
+        };
+        format!("{gap}{text}")
+    }
+
     /// Swap the active engine (already-built instance).
     fn swap_engine(&mut self, engine: Box<dyn Transcriber>) {
         self.engine = Some(engine);
@@ -670,6 +716,8 @@ impl Controller {
         }
         self.revision_suspended = true;
         self.planner.yield_to_user();
+        // What is left in the target now ends with the frozen tail.
+        self.typed_tail_char = self.planner.tail().chars().last().or(self.typed_tail_char);
         tracing::info!("human input detected: tail frozen, revision off for this session");
     }
 
@@ -698,10 +746,10 @@ impl Controller {
         }
     }
 
-    /// Turn the draft pipeline on or off. A streaming-zipformer model
-    /// re-slots between the legacy engine and the streaming backend —
-    /// but only while idle: a live session keeps its engine until the
-    /// next recording, which keeps the swap as predictable as the
+    /// Turn the draft pipeline on or off. A model with a draft backend
+    /// re-slots between the legacy engine and the pipeline — but only
+    /// while idle: a live session keeps its slot until the next
+    /// recording, which keeps the swap as predictable as the
     /// model-swap semantics.
     #[cfg(feature = "continuous")]
     fn set_continuous(&mut self, enabled: bool, events: &crossbeam_channel::Sender<CoreEvent>) {
@@ -715,33 +763,44 @@ impl Controller {
             });
             return;
         }
-        if record.kind == avoxado_core::ModelKind::StreamingZipformer {
-            let name = record.name.clone();
-            let started = std::time::Instant::now();
-            let outcome = if enabled {
-                build_streaming(&record).map(|stream| {
-                    self.stream = stream;
-                    self.engine = None;
-                })
-            } else {
-                build_engine(&record).map(|engine| {
-                    self.swap_engine(engine);
-                    self.stream = None;
-                })
-            };
-            match outcome {
-                Ok(()) => {
-                    let _ = events.send(CoreEvent::ModelReady {
-                        name,
-                        load_ms: started.elapsed().as_millis() as u64,
-                    });
-                }
-                Err(e) => {
-                    let _ = events.send(CoreEvent::ModelFailed {
-                        name,
-                        reason: e.to_string(),
-                    });
-                }
+        // Re-slot only when the model's home changes: a draft-capable
+        // model moves into the pipeline (or back out to the legacy
+        // engine); anything else is already where it belongs.
+        let re_slot = if enabled {
+            self.stream.is_none() && uses_draft_slot(true, record.kind)
+        } else {
+            self.stream.is_some()
+        };
+        if !re_slot {
+            return;
+        }
+        let name = record.name.clone();
+        let started = std::time::Instant::now();
+        // Built first, swapped after: a model that fails to build for
+        // its new slot leaves the working one in place.
+        let outcome = if enabled {
+            build_streaming(&record).map(|stream| {
+                self.stream = Some(stream);
+                self.engine = None;
+            })
+        } else {
+            build_engine(&record).map(|engine| {
+                self.swap_engine(engine);
+                self.stream = None;
+            })
+        };
+        match outcome {
+            Ok(()) => {
+                let _ = events.send(CoreEvent::ModelReady {
+                    name,
+                    load_ms: started.elapsed().as_millis() as u64,
+                });
+            }
+            Err(e) => {
+                let _ = events.send(CoreEvent::ModelFailed {
+                    name,
+                    reason: e.to_string(),
+                });
             }
         }
     }
@@ -881,18 +940,18 @@ fn run_loop(
                     let name = record.name.clone();
                     let _ = events.send(CoreEvent::ModelLoading { name: name.clone() });
                     let started = std::time::Instant::now();
-                    // Continuous mode prefers the draft-pipeline slot for
-                    // streaming kinds; everything else stays legacy.
+                    // With the pipeline on, a model that has a draft
+                    // backend goes to the pipeline slot; everything else
+                    // (and every model with it off) takes the legacy one.
                     #[cfg(feature = "continuous")]
-                    let streamed = controller.continuous
-                        && record.kind == avoxado_core::ModelKind::StreamingZipformer;
+                    let draft_slot = uses_draft_slot(controller.continuous, record.kind);
                     #[cfg(not(feature = "continuous"))]
-                    let streamed = false;
-                    let outcome = if streamed {
+                    let draft_slot = false;
+                    let outcome = if draft_slot {
                         #[cfg(feature = "continuous")]
                         {
                             build_streaming(&record).map(|stream| {
-                                controller.stream = stream;
+                                controller.stream = Some(stream);
                                 controller.engine = None;
                             })
                         }
@@ -970,7 +1029,8 @@ fn run_loop(
                     {
                         let _ = enabled;
                         let _ = events.send(CoreEvent::Error {
-                            message: "continuous dictation requires a build with the                                       `continuous` feature"
+                            message: "continuous dictation needs a build with the \
+                                      `continuous` feature"
                                 .to_owned(),
                         });
                     }
@@ -1163,15 +1223,16 @@ fn process_slice(
         match vad.process(slice) {
             Some(avoxado_core::SegEvent::SpeechStart) => {
                 #[cfg(feature = "continuous")]
-                {
-                    controller.speech_active = true;
-                }
+                set_stream_gate(controller, true);
             }
             Some(avoxado_core::SegEvent::SpeechEnd { .. }) => {
                 #[cfg(feature = "continuous")]
                 {
-                    controller.speech_active = false;
                     finalize_segment(controller, events);
+                    // The segment is closed. From here to the next
+                    // SpeechStart the lane must not spend decodes on
+                    // silence, nor offer any to a flush.
+                    set_stream_gate(controller, false);
                 }
             }
             _ => {}
@@ -1200,8 +1261,11 @@ fn process_slice(
             controller.stream = slot;
             controller.draft_decode_us += decode_us;
             controller.draft_polls += 1;
-            // The refiner re-decodes this audio at the segment boundary.
-            controller.segment_audio.extend_from_slice(slice);
+            // The refiner re-decodes this audio at the segment boundary,
+            // up to one window's worth (see `SEGMENT_AUDIO_CAP`).
+            if controller.segment_audio.len() < SEGMENT_AUDIO_CAP {
+                controller.segment_audio.extend_from_slice(slice);
+            }
             if let Some((stable, tentative)) = draft {
                 let _ = events.send(CoreEvent::PartialDraft {
                     stable: stable.clone(),
@@ -1212,6 +1276,10 @@ fn process_slice(
                 if controller.revising() {
                     // Revision tier (ADR-0001 T3): the tail lives in the
                     // target and is rewritten in place per hypothesis.
+                    // A segment opens with the word gap its predecessor
+                    // needs; every hypothesis of it carries the same one,
+                    // and so does its final.
+                    let full = controller.with_word_gap(&full);
                     let step = controller.planner.observe(&full);
                     controller.apply_step(step, events);
                 } else {
@@ -1242,6 +1310,16 @@ fn process_slice(
             let _ = events.send(CoreEvent::Partial { text });
         }
         type_streamed_finals(controller, events, out.finals);
+    }
+}
+
+/// Push the VAD's speech state into the streaming backend's decode
+/// gate. The windowed lane skips decodes — and refuses to flush — while
+/// the gate is shut; audio still buffers, so nothing is lost.
+#[cfg(feature = "continuous")]
+fn set_stream_gate(controller: &mut Controller, open: bool) {
+    if let Some(stream) = controller.stream.as_mut() {
+        stream.set_decode_gate(open);
     }
 }
 
@@ -1282,7 +1360,11 @@ fn finalize_segment(controller: &mut Controller, events: &crossbeam_channel::Sen
 /// a "better" model that returns a fragment is worse than the draft).
 #[cfg(all(feature = "mic", feature = "continuous"))]
 fn refine_segment(controller: &mut Controller, draft_final: Option<String>) -> Option<String> {
-    let refiner = controller.refiner.as_mut()?;
+    // No refiner configured — the default: the draft final IS the final.
+    // (An early `?` here once swallowed every VAD-closed sentence.)
+    let Some(refiner) = controller.refiner.as_mut() else {
+        return draft_final;
+    };
     if controller.segment_audio.is_empty() {
         return draft_final;
     }
@@ -1341,8 +1423,14 @@ fn revise_streamed_finals(
             text: text.clone(),
             latency_ms: 0,
         });
-        let step = controller.planner.finalize(&text);
+        // The gap matches the one the segment's drafts were typed with.
+        let step = controller
+            .planner
+            .finalize(&controller.with_word_gap(&text));
         controller.apply_step(step, events);
+        if !controller.revision_suspended {
+            controller.typed_tail_char = text.chars().last();
+        }
     }
 }
 
@@ -1367,7 +1455,10 @@ fn type_streamed_finals(
             text: text.clone(),
             latency_ms: 0,
         });
-        if let Err(e) = controller.typer.type_text(&text) {
+        // Several sentences, one session: keep a word gap between them
+        // (see `Controller::with_word_gap`).
+        let typed = controller.with_word_gap(&text);
+        if let Err(e) = controller.typer.type_text(&typed) {
             let _ = events.send(CoreEvent::Error {
                 message: format!("typing failed: {e}"),
             });
@@ -1375,9 +1466,26 @@ fn type_streamed_finals(
             // T5 commit boundary: the text is in the target and
             // untouchable from here on (ADR-0001 §1).
             #[cfg(feature = "continuous")]
-            controller.planner.commit(&text);
+            controller.planner.commit(&typed);
+            controller.typed_tail_char = text.chars().last();
         }
     }
+}
+
+/// Whether a space is needed after `last` before the next sentence:
+/// not after whitespace, and not after scripts that set sentences off
+/// without spaces (CJK).
+#[cfg(feature = "mic")]
+fn word_gap_after(last: char) -> bool {
+    !last.is_whitespace()
+        && !matches!(
+            last as u32,
+            0x3000..=0x303F // CJK symbols and punctuation (。、「」)
+                | 0x3040..=0x30FF // kana
+                | 0x4E00..=0x9FFF // CJK unified ideographs
+                | 0xAC00..=0xD7AF // Hangul syllables
+                | 0xFF00..=0xFFEF // fullwidth and halfwidth forms
+        )
 }
 
 #[cfg(not(feature = "mic"))]
@@ -1400,54 +1508,83 @@ fn current_level(controller: &Controller) -> Option<CoreEvent> {
     })
 }
 
-/// Build the continuous-dictation [`StreamingBackend`] for a registry
-/// record: `Some` for streaming-zipformer kinds (the draft pipeline's
-/// Tier A engine), `None` for everything else (they stay on the legacy
-/// slots and surface through [`BatchStream`] adapters in a later
-/// milestone).
+/// Which draft backend serves a model kind in this build, if any. The
+/// single source of truth for both the slotting decision
+/// ([`uses_draft_slot`]) and the build ([`build_streaming`]): the two
+/// cannot disagree. (They once did: the build knew about whisper and
+/// Moonshine, the slotting only about zipformer, so those models never
+/// reached the live pipeline.)
 #[cfg(feature = "continuous")]
-pub fn build_streaming(
-    record: &ModelRecord,
-) -> avoxado_core::Result<Option<Box<dyn StreamingBackend>>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DraftBackend {
+    /// CPU fallback lane: an offline engine behind the windowed backend.
+    Whisper,
+    /// Tier A primary: true chunked streaming with persistent state.
+    #[cfg(feature = "sherpa")]
+    Zipformer,
+    /// CPU fallback lane: Moonshine v1 (MIT English exports only).
+    #[cfg(feature = "sherpa")]
+    Moonshine,
+}
+
+/// The draft backend this build has for a model kind, if any.
+#[cfg(feature = "continuous")]
+fn draft_backend(kind: avoxado_core::ModelKind) -> Option<DraftBackend> {
+    use avoxado_core::ModelKind;
+    match kind {
+        ModelKind::WhisperCpp => Some(DraftBackend::Whisper),
+        #[cfg(feature = "sherpa")]
+        ModelKind::StreamingZipformer => Some(DraftBackend::Zipformer),
+        #[cfg(feature = "sherpa")]
+        ModelKind::MoonshineOnnx => Some(DraftBackend::Moonshine),
+        _ => None,
+    }
+}
+
+/// Does a model of this kind take the draft-pipeline slot rather than
+/// the legacy engine? Only with the pipeline on, and only for kinds
+/// with a draft backend — everything else behaves exactly as in batch
+/// mode.
+#[cfg(feature = "continuous")]
+pub fn uses_draft_slot(continuous: bool, kind: avoxado_core::ModelKind) -> bool {
+    continuous && draft_backend(kind).is_some()
+}
+
+/// Build the draft pipeline's [`StreamingBackend`] for a model kind that
+/// has one (see [`uses_draft_slot`]). Other kinds are an error: they
+/// belong on the legacy slot, see `build_engine`.
+#[cfg(feature = "continuous")]
+pub fn build_streaming(record: &ModelRecord) -> avoxado_core::Result<Box<dyn StreamingBackend>> {
+    // CPU fallback lane: an offline engine behind the windowed backend.
     let wrap_windowed = |engine: Box<dyn Transcriber>, info: avoxado_core::ModelInfo| {
         Box::new(avoxado_draft::WindowedStream::new(info, engine)) as Box<dyn StreamingBackend>
     };
-    match record.kind {
-        // Tier A primary: true chunked streaming with persistent state.
+    match draft_backend(record.kind) {
+        Some(DraftBackend::Whisper) => avoxado_engine_whisper::WhisperTranscriber::load(record)
+            .map(|engine| {
+                let info = engine.info().clone();
+                wrap_windowed(Box::new(engine), info)
+            })
+            .map_err(|e| avoxado_core::Error::Model(e.to_string())),
         #[cfg(feature = "sherpa")]
-        avoxado_core::ModelKind::StreamingZipformer => {
-            avoxado_engine_sherpa::StreamingTranscriber::load(record)
-                .map(|inner| {
-                    let info = inner.info().clone();
-                    Box::new(avoxado_engine_sherpa::ZipformerStream::wrap(info, inner))
-                        as Box<dyn StreamingBackend>
-                })
-                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
-                .map(Some)
-        }
-        // CPU fallback lane: whisper behind the windowed draft backend.
-        avoxado_core::ModelKind::WhisperCpp => {
-            avoxado_engine_whisper::WhisperTranscriber::load(record)
-                .map(|engine| {
-                    let info = engine.info().clone();
-                    wrap_windowed(Box::new(engine), info)
-                })
-                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
-                .map(Some)
-        }
-        // CPU fallback lane: Moonshine v1 (MIT English exports only).
+        Some(DraftBackend::Zipformer) => avoxado_engine_sherpa::StreamingTranscriber::load(record)
+            .map(|inner| {
+                let info = inner.info().clone();
+                Box::new(avoxado_engine_sherpa::ZipformerStream::wrap(info, inner))
+                    as Box<dyn StreamingBackend>
+            })
+            .map_err(|e| avoxado_core::Error::Model(e.to_string())),
         #[cfg(feature = "sherpa")]
-        avoxado_core::ModelKind::MoonshineOnnx => {
-            avoxado_engine_sherpa::MoonshineTranscriber::load(record)
-                .map(|engine| {
-                    let info = engine.info().clone();
-                    wrap_windowed(Box::new(engine), info)
-                })
-                .map_err(|e| avoxado_core::Error::Model(e.to_string()))
-                .map(Some)
-        }
-        // Everything else stays on the legacy slots for now.
-        _ => Ok(None),
+        Some(DraftBackend::Moonshine) => avoxado_engine_sherpa::MoonshineTranscriber::load(record)
+            .map(|engine| {
+                let info = engine.info().clone();
+                wrap_windowed(Box::new(engine), info)
+            })
+            .map_err(|e| avoxado_core::Error::Model(e.to_string())),
+        None => Err(avoxado_core::Error::Model(format!(
+            "{:?} models have no live-dictation backend",
+            record.kind
+        ))),
     }
 }
 
@@ -1486,13 +1623,35 @@ pub fn configure_refiner(
     }
 }
 
-/// Install the human-input watcher and the revision permission from the
-/// saved settings. The watcher is a session-lifetime singleton — it is
-/// deliberately leaked (the session thread outlives everything anyway),
-/// mirroring the tray thread's lifecycle.
+/// Set once a human-input watcher has been started for this process.
+/// The watcher is a process-lifetime resource (see [`configure_revision`]),
+/// so a second one would only add a second reader on every input device.
+static ACTIVITY_WATCHER_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Bring the revision tier in line with the saved settings: the
+/// permission flag, and — when live dictation *and* correction are both
+/// on — the human-input watcher it depends on. The watcher is started
+/// at most once per process and is deliberately leaked (the session
+/// thread outlives everything anyway), mirroring the tray thread's
+/// lifecycle. Called at assembly and again whenever either toggle
+/// flips, so turning live dictation on works from the very next
+/// recording — no restart.
 pub fn configure_revision(session: &Session, cfg: &avoxado_core::ContinuousCfg) {
-    session.send(Command::SetRevisionEnabled(cfg.revision_enabled));
-    if !cfg.enabled || !cfg.revision_enabled {
+    use std::sync::atomic::Ordering;
+    let wanted = cfg.enabled && cfg.revision_enabled;
+    session.send(Command::SetRevisionEnabled(wanted));
+    // A build without the pipeline has nothing for a watcher to guard.
+    if !wanted || !cfg!(feature = "continuous") || ACTIVITY_WATCHER_STARTED.load(Ordering::SeqCst) {
+        return;
+    }
+    // Claim the single watcher slot before spawning, so two callers
+    // cannot both start one; a failed start releases it for the next
+    // attempt (the user may grant the permission and toggle again).
+    if ACTIVITY_WATCHER_STARTED
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         return;
     }
     let (sender, receiver) = crossbeam_channel::bounded(16);
@@ -1502,6 +1661,7 @@ pub fn configure_revision(session: &Session, cfg: &avoxado_core::ContinuousCfg) 
             session.send(Command::SetActivityWatcher(Some(receiver)));
         }
         Err(error) => {
+            ACTIVITY_WATCHER_STARTED.store(false, Ordering::SeqCst);
             // No watcher, no revision (ADR-0001 §4's hard rule).
             tracing::info!(
                 error = %error,
@@ -1543,8 +1703,9 @@ pub fn load_vad(
 
 /// Build a [`Transcriber`] for a registry record: whisper GGML via the
 /// statically embedded whisper.cpp, ONNX (offline transducer, SenseVoice)
-/// via the statically linked sherpa-onnx. Streaming zipformer and VAD
-/// kinds arrive with the streaming burst.
+/// via the sherpa-onnx runtime. Streaming zipformer models load here
+/// too, for the legacy raw-partials mode; the draft pipeline's backends
+/// come from `build_streaming` instead (feature `continuous`).
 pub fn build_engine(record: &ModelRecord) -> avoxado_core::Result<Box<dyn Transcriber>> {
     match record.kind {
         avoxado_core::ModelKind::WhisperCpp => {
@@ -1866,6 +2027,448 @@ mod tests {
         // committed prefix (ADR-0001 §1, monotonic).
         assert_eq!(controller.planner.committed(), "hello world");
         assert_eq!(controller.planner.tail(), "");
+    }
+
+    /// An offline engine standing in for whisper/Moonshine inside the
+    /// windowed lane: every flush returns the same line and counts it.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct CountingOffline {
+        decodes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        line: &'static str,
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl Transcriber for CountingOffline {
+        fn info(&self) -> &avoxado_core::ModelInfo {
+            static INFO: std::sync::OnceLock<avoxado_core::ModelInfo> = std::sync::OnceLock::new();
+            INFO.get_or_init(|| avoxado_core::ModelInfo {
+                name: "counting".to_owned(),
+                kind: avoxado_core::ModelKind::WhisperCpp,
+                language: "en".to_owned(),
+                path: std::path::PathBuf::new(),
+                size_bytes: 1,
+            })
+        }
+        fn push(&mut self, _: &[f32]) -> avoxado_core::Transcript {
+            avoxado_core::Transcript::default()
+        }
+        fn flush(&mut self) -> avoxado_core::Result<Option<avoxado_core::Transcript>> {
+            self.decodes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(avoxado_core::Transcript {
+                finals: vec![self.line.to_owned()],
+                partial: None,
+            }))
+        }
+        fn wants_segments(&self) -> bool {
+            false
+        }
+    }
+
+    /// A VAD scripted per slice: each `process` pops the next event.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct ScriptedVad(std::collections::VecDeque<Option<avoxado_core::SegEvent>>);
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    impl avoxado_core::Segmenter for ScriptedVad {
+        fn process(&mut self, _: &[f32]) -> Option<avoxado_core::SegEvent> {
+            self.0.pop_front().flatten()
+        }
+    }
+
+    /// A controller whose backend is the *real* windowed lane over a
+    /// counting engine, with a recording typer in the append-only tier.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    struct Windowed {
+        controller: Controller,
+        decodes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        typed: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    fn windowed(window_frames: usize, stride_frames: usize) -> Windowed {
+        let decodes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let engine = CountingOffline {
+            decodes: std::sync::Arc::clone(&decodes),
+            line: "typed words",
+        };
+        let info = engine.info().clone();
+        let lane = avoxado_draft::WindowedStream::with_params(
+            info,
+            Box::new(engine),
+            window_frames,
+            stride_frames,
+        );
+        let typed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let typer = ScriptedReviseTyper {
+            log: std::sync::Arc::clone(&typed),
+            fail_revise: false,
+        };
+        let mut controller = Controller::new(None, Box::new(typer), None, None);
+        controller.stream = Some(Box::new(lane));
+        Windowed {
+            controller,
+            decodes,
+            typed,
+        }
+    }
+
+    /// No VAD (a build without one, or the model not installed): a
+    /// window that fills is typed as one final. Before this it was cut
+    /// in half and the first half discarded — a long monologue lost
+    /// everything said before the last window.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn windowed_lane_types_a_forced_split_without_a_vad() {
+        let Windowed {
+            mut controller,
+            decodes,
+            typed,
+        } = windowed(1_000, 10_000);
+        let (tx, rx) = crossbeam_channel::unbounded();
+        process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        assert!(
+            rx.try_iter().next().is_none(),
+            "below the cap: nothing to split"
+        );
+        // 1_024 frames: the 1_000-frame window has filled.
+        process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        let events = rx.try_iter().collect::<Vec<_>>();
+        assert!(
+            matches!(events.as_slice(), [CoreEvent::Final { text, .. }] if text == "typed words"),
+            "got {events:?}"
+        );
+        assert_eq!(decodes.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(*typed.lock().unwrap(), ["type:typed words"]);
+        // The final is committed: whatever comes next is a new segment.
+        assert_eq!(controller.planner.committed(), "typed words");
+    }
+
+    /// The VAD drives the windowed lane's decode gate: SpeechEnd closes
+    /// the segment and shuts it, so the silence after a sentence costs
+    /// no decodes — and cannot be flushed as text — until speech returns.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn speech_end_shuts_the_windowed_lane_until_speech_returns() {
+        use avoxado_core::SegEvent;
+        let Windowed {
+            mut controller,
+            decodes,
+            typed,
+        } = windowed(400_000, 600);
+        controller.segmenter = Some(Box::new(ScriptedVad(
+            [
+                Some(SegEvent::SpeechStart),
+                None,
+                Some(SegEvent::SpeechEnd { speech_ms: 1_024 }),
+            ]
+            .into_iter()
+            .collect(),
+        )));
+        let (tx, rx) = crossbeam_channel::unbounded();
+
+        // Two slices: the stride falls due on the second → one draft decode.
+        process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        assert_eq!(
+            decodes.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the stride decode"
+        );
+        assert!(
+            typed.lock().unwrap().is_empty(),
+            "drafts are not typed in T5"
+        );
+
+        // SpeechEnd: the segment flushes (second decode) and is typed.
+        process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        assert_eq!(
+            decodes.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "the segment flush"
+        );
+        assert_eq!(controller.planner.committed(), "typed words");
+
+        // Silence from here on: the stride falls due twice more, and no
+        // decode runs and nothing is announced.
+        for _ in 0..4 {
+            process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        }
+        assert_eq!(
+            decodes.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "silence is not decoded"
+        );
+        // Exactly the one sentence: nothing was announced after it.
+        assert_eq!(
+            rx.try_iter()
+                .filter(|event| matches!(event, CoreEvent::Final { .. }))
+                .count(),
+            1
+        );
+    }
+
+    /// Hand one slice to the controller exactly as the live loop does
+    /// (`drain_audio`): meter the raw peak, buffer, then process.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    fn feed(controller: &mut Controller, tx: &crossbeam_channel::Sender<CoreEvent>, slice: &[f32]) {
+        let mut scratch = slice.to_vec();
+        controller.condition(&mut scratch);
+        controller.buffer.extend_from_slice(&scratch);
+        process_slice(controller, tx, &scratch);
+    }
+
+    /// Stopping mid-sentence types the unfinished tail — once. The VAD
+    /// never closed the segment, so the stop's flush is what delivers it.
+    /// This is the default configuration end to end: no refiner, no
+    /// in-place correction, a sentence typed at its end.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn stopping_types_the_unfinished_tail_once() {
+        use avoxado_core::SegEvent;
+        let Windowed {
+            mut controller,
+            decodes,
+            typed,
+        } = windowed(400_000, 600);
+        controller.segmenter = Some(Box::new(ScriptedVad(
+            [Some(SegEvent::SpeechStart), None, None]
+                .into_iter()
+                .collect(),
+        )));
+        controller.state = SessionState::Listening;
+        let (tx, rx) = crossbeam_channel::unbounded();
+        for _ in 0..3 {
+            feed(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        }
+        assert!(
+            typed.lock().unwrap().is_empty(),
+            "nothing is typed before the stop"
+        );
+
+        controller.stop(&tx);
+
+        assert_eq!(*typed.lock().unwrap(), ["type:typed words"]);
+        assert_eq!(controller.state, SessionState::Idle);
+        let finals = rx
+            .try_iter()
+            .filter(|event| matches!(event, CoreEvent::Final { .. }))
+            .count();
+        assert_eq!(finals, 1);
+        let _ = decodes;
+    }
+
+    /// Stopping during the pause after a sentence types nothing more:
+    /// the VAD already closed the segment, and the silence since is not
+    /// offered to the decoder — which would invent text for it.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn stopping_in_silence_after_a_sentence_types_nothing_more() {
+        use avoxado_core::SegEvent;
+        let Windowed {
+            mut controller,
+            decodes,
+            typed,
+        } = windowed(400_000, 600);
+        controller.segmenter = Some(Box::new(ScriptedVad(
+            [
+                Some(SegEvent::SpeechStart),
+                None,
+                Some(SegEvent::SpeechEnd { speech_ms: 1_024 }),
+            ]
+            .into_iter()
+            .collect(),
+        )));
+        controller.state = SessionState::Listening;
+        let (tx, rx) = crossbeam_channel::unbounded();
+        for _ in 0..2 {
+            feed(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        }
+        // SpeechEnd: the sentence is typed.
+        feed(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        for _ in 0..3 {
+            feed(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
+        }
+
+        controller.stop(&tx);
+
+        assert_eq!(*typed.lock().unwrap(), ["type:typed words"]);
+        assert_eq!(decodes.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(controller.state, SessionState::Idle);
+        assert_eq!(
+            rx.try_iter()
+                .filter(|event| matches!(event, CoreEvent::Final { .. }))
+                .count(),
+            1
+        );
+    }
+
+    /// Sentences typed one after another keep a word gap: engines trim
+    /// their finals, so without one two sentences met as "world.How".
+    /// The first sentence gets none, and neither does text after a
+    /// newline or after CJK, which sets no spaces.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn typed_sentences_keep_a_word_gap() {
+        let mut controller = Controller::new(None, Box::new(NoopTyper), None, None);
+        assert_eq!(controller.with_word_gap("One."), "One.", "first sentence");
+        controller.typed_tail_char = Some('.');
+        assert_eq!(controller.with_word_gap("Two."), " Two.");
+        assert_eq!(
+            controller.with_word_gap("  spaced"),
+            "  spaced",
+            "text that brings its own gap"
+        );
+        controller.typed_tail_char = Some('\n');
+        assert_eq!(controller.with_word_gap("Two."), "Two.", "after a newline");
+        controller.typed_tail_char = Some('。');
+        assert_eq!(
+            controller.with_word_gap("再见"),
+            "再见",
+            "CJK sets no spaces"
+        );
+    }
+
+    /// End to end in the default tier: two finals arrive in one poll and
+    /// are typed with exactly one space between them, while the text
+    /// announced to the GUI stays clean.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn two_finals_in_one_poll_are_typed_with_a_gap() {
+        use avoxado_core::Hypothesis;
+        let typed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller = Controller::new(
+            None,
+            Box::new(ScriptedReviseTyper {
+                log: std::sync::Arc::clone(&typed),
+                fail_revise: false,
+            }),
+            None,
+            None,
+        );
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![Hypothesis {
+            stable: None,
+            tentative: None,
+            finals: vec!["Hello there.".to_owned(), "How are you.".to_owned()],
+            is_final: true,
+        }])));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        assert_eq!(
+            *typed.lock().unwrap(),
+            ["type:Hello there.", "type: How are you."]
+        );
+        assert_eq!(controller.planner.committed(), "Hello there. How are you.");
+        let announced: Vec<String> = rx
+            .try_iter()
+            .filter_map(|event| match event {
+                CoreEvent::Final { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(announced, ["Hello there.", "How are you."]);
+    }
+
+    /// The revision tier agrees with the append-only one: a new
+    /// segment's drafts and its final both open with the word gap its
+    /// predecessor needs.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn revision_opens_a_new_segment_with_the_same_gap() {
+        use avoxado_core::Hypothesis;
+        let typed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut controller = Controller::new(
+            None,
+            Box::new(ScriptedReviseTyper {
+                log: std::sync::Arc::clone(&typed),
+                fail_revise: false,
+            }),
+            None,
+            None,
+        );
+        controller.revision_enabled = true;
+        let (_activity_tx, activity_rx) = crossbeam_channel::bounded(16);
+        controller.activity = Some(activity_rx);
+        // Shaped like the real backends' output: a draft step carries
+        // text and no finals, a final step carries finals and no draft.
+        let hypothesis = |stable: Option<&str>, finals: Vec<String>| {
+            let is_final = !finals.is_empty();
+            Hypothesis {
+                stable: stable.map(str::to_owned),
+                tentative: None,
+                finals,
+                is_final,
+            }
+        };
+        controller.stream = Some(Box::new(ScriptedStream::new(vec![
+            // First sentence: its draft, then its final.
+            hypothesis(Some("One tw"), vec![]),
+            hypothesis(None, vec!["One two.".to_owned()]),
+            // Second sentence: its draft, then its final.
+            hypothesis(Some("Thre"), vec![]),
+            hypothesis(None, vec!["Three four.".to_owned()]),
+        ])));
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        for _ in 0..4 {
+            process_slice(&mut controller, &tx, &[0.2; DRAIN_FRAMES]);
+        }
+        assert_eq!(
+            *typed.lock().unwrap(),
+            [
+                "revise:+One tw",
+                "revise:+o.",
+                "revise:+ Thre",
+                "revise:+e four.",
+            ]
+        );
+        assert_eq!(controller.planner.committed(), "One two. Three four.");
+    }
+
+    /// A session can start when a model sits in EITHER slot. Under the
+    /// pipeline a model lives in `stream` alone — an engine-only check
+    /// once refused to start every live session.
+    #[cfg(all(feature = "mic", feature = "continuous"))]
+    #[test]
+    fn a_model_in_the_pipeline_slot_counts_as_loaded() {
+        let mut controller = Controller::new(None, Box::new(NoopTyper), None, None);
+        assert!(!controller.has_active_model(), "nothing loaded");
+        controller.stream = Some(Box::new(ScriptedStream::new(Vec::new())));
+        assert!(controller.has_active_model(), "pipeline slot alone");
+        controller.stream = None;
+        controller.engine = Some(Box::new(NamedEngine("whisper-base-en")));
+        assert!(controller.has_active_model(), "legacy slot alone");
+    }
+
+    /// Slotting: with the pipeline on, exactly the kinds that have a
+    /// draft backend leave the legacy engine; with it off, none do.
+    #[cfg(feature = "continuous")]
+    #[test]
+    fn only_draft_capable_kinds_take_the_pipeline_slot() {
+        use avoxado_core::ModelKind;
+        assert!(
+            uses_draft_slot(true, ModelKind::WhisperCpp),
+            "whisper rides the windowed lane"
+        );
+        #[cfg(feature = "sherpa")]
+        for kind in [ModelKind::StreamingZipformer, ModelKind::MoonshineOnnx] {
+            assert!(uses_draft_slot(true, kind), "{kind:?} has a draft backend");
+            assert!(
+                !uses_draft_slot(false, kind),
+                "{kind:?} with the pipeline off"
+            );
+        }
+        for kind in [
+            ModelKind::OfflineTransducer,
+            ModelKind::SenseVoice,
+            ModelKind::WhisperOnnx,
+            ModelKind::Vad,
+        ] {
+            assert!(!uses_draft_slot(true, kind), "{kind:?} stays legacy");
+        }
+        assert!(
+            !uses_draft_slot(false, ModelKind::WhisperCpp),
+            "whisper with the pipeline off"
+        );
     }
 
     /// A typer that records both injection routes and can fail revises.

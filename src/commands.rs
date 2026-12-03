@@ -124,7 +124,19 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
         ))
     })?;
     println!("loading model `{}` ({:?})…", record.name, record.kind);
-    let engine = crate::session::build_engine(&record)?;
+    // With live dictation on, a draft-capable model belongs in the
+    // pipeline slot — which only the controller can fill, and where it
+    // must also remember the record for later re-slotting. Such a model
+    // is handed over as a command below instead of a prebuilt engine.
+    #[cfg(feature = "continuous")]
+    let via_controller = crate::session::uses_draft_slot(config.continuous.enabled, record.kind);
+    #[cfg(not(feature = "continuous"))]
+    let via_controller = false;
+    let engine = if via_controller {
+        None
+    } else {
+        Some(crate::session::build_engine(&record)?)
+    };
 
     let typer = match avoxado_typer::create_typer() {
         Ok(typer) => typer,
@@ -152,7 +164,7 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
         Some(config.mic.clone())
     };
     let session = crate::session::Session::spawn(
-        Some(engine),
+        engine,
         typer,
         crate::session::Triggers {
             hold: trigger,
@@ -187,6 +199,11 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
     }
     crate::session::configure_revision(&session, &config.continuous);
     crate::session::configure_refiner(&session, paths, &config.watch.paths, &config.continuous);
+    // After `SetContinuous`, so the controller slots the model into the
+    // draft pipeline rather than the legacy engine.
+    if via_controller {
+        session.send(crate::session::Command::LoadModel(record));
+    }
 
     // Switchboard: the zero-privilege control surface. Compositor
     // shortcuts / scripts / tray tools talk to the daemon here; no `input`
