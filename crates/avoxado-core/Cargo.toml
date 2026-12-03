@@ -10,6 +10,8 @@ license.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+# Cluster-accurate deletion in the default `Typer::revise` (Tier 3).
+unicode-segmentation = "1.12"
 
 [lints]
 workspace = true

@@ -3,7 +3,7 @@
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    VK_BACK, VK_RETURN, VK_TAB,
+    VK_BACK, VK_LEFT, VK_RETURN, VK_SHIFT, VK_TAB,
 };
 
 use avoxado_core::{SynthKey, Typer};
@@ -36,6 +36,31 @@ impl Typer for WindowsTyper {
         send_inputs(&key_pair(key, 0, 0))?;
         Ok(())
     }
+
+    /// Tier 2 (ADR-0001): select the tail backwards (`Shift+Left` per
+    /// grapheme cluster — Windows text fields move by cluster), then
+    /// type the replacement over the selection. One visible edit, one
+    /// undo-friendly action, no O(n) backspace parade.
+    fn revise(&mut self, delete_tail: &str, insert: &str) -> avoxado_core::Result<()> {
+        let clusters = unicode_segmentation::UnicodeSegmentation::graphemes(delete_tail, true);
+        let mut inputs = Vec::new();
+        let mut selecting = false;
+        for _ in clusters {
+            if !selecting {
+                inputs.extend(key_pair(VK_SHIFT, 0, 0));
+                selecting = true;
+            }
+            inputs.extend(key_pair(VK_LEFT, 0, 0));
+        }
+        if selecting {
+            inputs.extend(key_pair(VK_SHIFT, 0, KEYEVENTF_KEYUP));
+        }
+        send_inputs(&inputs)?;
+        if !insert.is_empty() {
+            self.type_text(insert)?;
+        }
+        Ok(())
+    }
 }
 
 fn key_pair(key: u16, scan: u16, flags: u32) -> [INPUT; 2] {
@@ -56,6 +81,9 @@ fn send_inputs(inputs: &[INPUT]) -> Result<()> {
     if inputs.is_empty() {
         return Ok(());
     }
+    // Mark the burst as ours so the activity watcher does not count it
+    // as human typing (best-effort; see the watcher's notes).
+    let _guard = avoxado_core::begin_injection();
     let count = u32::try_from(inputs.len())
         .map_err(|_| Error::Emit("too many Windows keyboard events".to_owned()))?;
     // SAFETY: the slice contains count initialized INPUT records and remains live for the call.

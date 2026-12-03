@@ -658,8 +658,8 @@ impl Controller {
         use avoxado_draft::Step;
         match step {
             Step::Steady | Step::Commit => {}
-            Step::Revise { backspaces, insert } | Step::Finalize { backspaces, insert } => {
-                if let Err(e) = self.typer.revise(backspaces, &insert) {
+            Step::Revise { insert, delete, .. } | Step::Finalize { insert, delete, .. } => {
+                if let Err(e) = self.typer.revise(&delete, &insert) {
                     let _ = events.send(CoreEvent::Error {
                         message: format!("revision failed, falling back to append-only: {e}"),
                     });
@@ -1656,7 +1656,7 @@ mod tests {
     #[cfg(all(feature = "mic", feature = "continuous"))]
     #[test]
     fn draft_backend_emits_partial_draft_events() {
-        use avoxado_core::{Hypothesis, ModelInfo};
+        use avoxado_core::Hypothesis;
         let mut controller = Controller::new(None, Box::new(NoopTyper), None, None);
         controller.stream = Some(Box::new(ScriptedStream::new(vec![
             Hypothesis {
@@ -1717,14 +1717,14 @@ mod tests {
         fn tap(&mut self, _: avoxado_core::SynthKey) -> avoxado_core::Result<()> {
             Ok(())
         }
-        fn revise(&mut self, backspaces: usize, insert: &str) -> avoxado_core::Result<()> {
+        fn revise(&mut self, delete_tail: &str, insert: &str) -> avoxado_core::Result<()> {
             if self.fail_revise {
                 return Err(avoxado_core::Error::Model("scripted failure".to_owned()));
             }
             self.log
                 .lock()
                 .unwrap()
-                .push(format!("revise:{backspaces}+{insert}"));
+                .push(format!("revise:{delete_tail}+{insert}"));
             Ok(())
         }
     }
@@ -1783,11 +1783,11 @@ mod tests {
             "revision mode must not type_text partials: {entries:?}"
         );
         assert!(
-            entries.contains(&"revise:0+hello wor".to_owned()),
+            entries.contains(&"revise:+hello wor".to_owned()),
             "got {entries:?}"
         );
         assert!(
-            entries.contains(&"revise:0+ld".to_owned()),
+            entries.contains(&"revise:+ld".to_owned()),
             "got {entries:?}"
         );
 
@@ -1795,10 +1795,7 @@ mod tests {
         // period: one atomic Finalize (0 backspaces, "." typed).
         process_slice(&mut controller, &tx, &[0.0; DRAIN_FRAMES]);
         let entries = log.lock().unwrap().clone();
-        assert!(
-            entries.contains(&"revise:0+.".to_owned()),
-            "got {entries:?}"
-        );
+        assert!(entries.contains(&"revise:+.".to_owned()), "got {entries:?}");
         assert_eq!(controller.planner.committed(), "hello world.");
         assert_eq!(controller.planner.tail(), "");
 

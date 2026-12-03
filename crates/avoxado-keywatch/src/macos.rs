@@ -343,6 +343,51 @@ fn registration_error(status: i32, hotkey: &HotKey) -> Error {
     }
 }
 
+/// Human-input watcher for macOS: polls the HID state for keyboard-key
+/// presses (the same `CGEventSource::key_state` the hold watcher uses,
+/// across the whole Carbon key block) with the injection-suppression
+/// flag skipping Avoxado's own synthetic events. Pointer clicks are not
+/// watched here — Cmd+Tab and every app switch flows through keys, and
+/// `CGEventSourceButtonState` is outside the enabled feature set.
+pub fn spawn_activity_watcher(sender: Sender<TriggerEvent>) -> Result<Watcher> {
+    if !CGPreflightListenEventAccess() {
+        return Err(Error::Unavailable(
+            "allow Avoxado in System Settings > Privacy & Security > Input Monitoring              so dictation can yield to your typing"
+                .to_owned(),
+        ));
+    }
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_stop = std::sync::Arc::clone(&stop);
+    let worker = std::thread::Builder::new()
+        .name("avoxado-activity".to_owned())
+        .spawn(move || {
+            // Carbon keyboard block: 0x00–0x7F covers letters, digits,
+            // modifiers, arrows, and function keys.
+            const KEY_BLOCK: usize = 0x80;
+            let mut prev_down = [false; KEY_BLOCK];
+            for (code, prev) in prev_down.iter_mut().enumerate() {
+                *prev = CGEventSource::key_state(CGEventSourceStateID::HIDSystemState, code as u16);
+            }
+            while !worker_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if !avoxado_core::injection_active() {
+                    for (code, prev) in prev_down.iter_mut().enumerate() {
+                        let down = CGEventSource::key_state(
+                            CGEventSourceStateID::HIDSystemState,
+                            code as u16,
+                        );
+                        if down && !*prev {
+                            let _ = sender.try_send(TriggerEvent { pressed: true });
+                        }
+                        *prev = down;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        })
+        .map_err(|error| Error::Unavailable(error.to_string()))?;
+    Ok(polling::Watcher::from_parts(stop, worker))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -380,12 +425,4 @@ mod tests {
         assert_eq!(carbon_modifiers(all), 0x1B00);
         assert_eq!(carbon_modifiers(Modifiers::default()), 0);
     }
-}
-
-/// Human-input watcher: arrives with the macOS revision tier (PR-7).
-/// Until then revision stays off and sessions run append-only.
-pub fn spawn_activity_watcher(_sender: Sender<TriggerEvent>) -> Result<Watcher> {
-    Err(Error::Unavailable(
-        "the macOS activity watcher has not landed yet".to_owned(),
-    ))
 }

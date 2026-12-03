@@ -22,6 +22,15 @@ impl Watcher {
                 .is_some_and(|worker| !worker.is_finished()),
         )
     }
+
+    /// Wrap an externally-run worker (the activity watchers scan whole
+    /// key spaces, not one key) so it stops on drop like every other.
+    pub(crate) fn from_parts(stop: Arc<AtomicBool>, worker: JoinHandle<()>) -> Watcher {
+        Watcher {
+            stop,
+            worker: Some(worker),
+        }
+    }
 }
 
 impl Drop for Watcher {
