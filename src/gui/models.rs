@@ -21,6 +21,7 @@ pub(crate) enum Filter {
     English,
     Multilingual,
     Fastest,
+    Balanced,
     HighAcc,
 }
 
@@ -31,25 +32,48 @@ impl Filter {
             Filter::English => "English",
             Filter::Multilingual => "Multilingual",
             Filter::Fastest => "Fastest",
+            Filter::Balanced => "Balanced",
             Filter::HighAcc => "High Acc",
         }
     }
 
-    const ALL: [Filter; 5] = [
+    const ALL: [Filter; 6] = [
         Filter::All,
         Filter::English,
         Filter::Multilingual,
         Filter::Fastest,
+        Filter::Balanced,
         Filter::HighAcc,
     ];
 
-    fn passes(self, entry: &crate::catalog::CatalogEntry) -> bool {
+    /// Does the entry survive this filter **on this machine**? The
+    /// machine rule dominates every chip: a model this machine cannot
+    /// run (RequirementCheck::Unmet — a GPU gate on verified hardware)
+    /// never shows, whatever the chip asks for. Advisory gates (slow
+    /// CPU, RAM floor) stay visible — the Download button carries that
+    /// warning.
+    fn passes(
+        self,
+        entry: &crate::catalog::CatalogEntry,
+        machine: &crate::catalog::MachineProfile,
+    ) -> bool {
+        if let Some(requirements) = &entry.requirements
+            && matches!(
+                requirements.check(machine),
+                crate::catalog::RequirementCheck::Unmet(_)
+            )
+        {
+            return false;
+        }
         match self {
             Filter::All => true,
             Filter::English => entry.languages == vec!["en".to_owned()],
             Filter::Multilingual => entry.languages.len() > 1,
             // "Fastest" = the small, near-instant tier.
             Filter::Fastest => entry.size_bytes <= 100_000_000,
+            // "Balanced" = the mid-tier: live models and compact
+            // offline engines, nothing heavyweight.
+            Filter::Balanced => entry.size_bytes > 100_000_000 && entry.size_bytes <= 500_000_000,
             // "High Acc" = the heavyweight accuracy tier.
             Filter::HighAcc => entry.size_bytes >= 500_000_000,
         }
@@ -104,6 +128,34 @@ pub fn draw_sheet(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         }
     });
 
+    // Hardware footnote: models this machine cannot run are hidden from
+    // every chip (§6.5) — say so, once, instead of silently shrinking
+    // the list.
+    let hidden = CATALOG
+        .iter()
+        .filter(|entry| {
+            entry.requirements.as_ref().is_some_and(|requirements| {
+                matches!(
+                    requirements.check(&app.machine),
+                    crate::catalog::RequirementCheck::Unmet(_)
+                )
+            })
+        })
+        .count();
+    if hidden > 0 {
+        ui.add(egui::Label::new(
+            egui::RichText::new(format!(
+                "{hidden} model{} hidden — need{} a GPU this machine lacks; \
+                 switch \"All\" to see the requirement chips",
+                if hidden == 1 { "" } else { "s" },
+                if hidden == 1 { "s" } else { "" },
+            ))
+            .small()
+            .color(theme.muted),
+        ));
+        ui.add_space(2.0);
+    }
+
     // --- Sections ---
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -148,7 +200,7 @@ pub fn draw_sheet(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                 .filter(|(_, entry)| cfg!(feature = "sherpa") || entry.family == "whisper")
                 // The punctuation model surfaces only for English dictation.
                 .filter(|(_, entry)| entry.role != crate::catalog::Role::Punctuate || punct_ok)
-                .filter(|(_, entry)| app.model_filter.passes(entry))
+                .filter(|(_, entry)| app.model_filter.passes(entry, &app.machine))
                 .filter(|(_, entry)| entry.matches(query))
                 // The active model already has its own card above.
                 .filter(|(_, entry)| Some(&entry.id) != app.active_model.as_ref())
@@ -583,5 +635,104 @@ pub(super) fn draw_requirements_modal(
     if dialog.inner || dialog.should_close() {
         app.hw_modal = None;
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)] // fixture setup only
+
+    use super::*;
+    use crate::catalog::{
+        Accelerator, CpuFallback, MachineProfile, RequirementCheck, Requirements,
+    };
+
+    fn entry_with_requirements(requirements: Option<Requirements>) -> crate::catalog::CatalogEntry {
+        // Parse a minimal entry through the public JSON shape by
+        // borrowing the real catalog's first ASR entry as a template is
+        // overkill — build via the runtime constructor used in tests:
+        // CatalogEntry's fields are pub within the crate.
+        let mut parsed = CATALOG
+            .iter()
+            .find(|e| e.role == crate::catalog::Role::Asr)
+            .expect("catalog has ASR entries")
+            .clone();
+        parsed.requirements = requirements;
+        parsed
+    }
+
+    fn machine(accelerator: Accelerator, verified: bool) -> MachineProfile {
+        MachineProfile {
+            accelerator,
+            vram_gb: None,
+            ram_gb: Some(16.0),
+            verified,
+        }
+    }
+
+    /// Hard-unmet models vanish from every chip on verified hardware;
+    /// advisory (slow-CPU) models stay visible everywhere.
+    #[test]
+    fn hardware_gates_dominates_all_filters() {
+        let unmet = entry_with_requirements(Some(Requirements {
+            accelerator: Accelerator::Cuda,
+            min_vram_gb: Some(10.0),
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::None,
+        }));
+        let advisory = entry_with_requirements(Some(Requirements {
+            accelerator: Accelerator::Cuda,
+            min_vram_gb: Some(6.0),
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::Slow,
+        }));
+        let cpu = machine(Accelerator::Cpu, true);
+
+        // The hard gate hides on every chip...
+        for filter in Filter::ALL {
+            assert!(
+                !filter.passes(&unmet, &cpu),
+                "{filter:?} must hide a hard-gated model"
+            );
+        }
+        // ...while the advisory gate adds nothing: the entry passes
+        // exactly where its chip-content predicate says it should
+        // (identical to the same model with no requirements at all).
+        let mut clean = entry_with_requirements(None);
+        clean.size_bytes = advisory.size_bytes;
+        clean.languages = advisory.languages.clone();
+        for filter in Filter::ALL {
+            assert_eq!(
+                filter.passes(&advisory, &cpu),
+                filter.passes(&clean, &cpu),
+                "{filter:?} treats advisory entries inconsistently"
+            );
+        }
+    }
+
+    /// The Balanced chip picks the mid-size band: excludes the tiny
+    /// Fastest tier and the heavyweight High-Acc tier.
+    #[test]
+    fn balanced_is_the_middle_band() {
+        let tiny = entry_with_requirements(None);
+        let mid = entry_with_requirements(None);
+        let huge = entry_with_requirements(None);
+        let machine = machine(Accelerator::Cpu, true);
+        let sized = |e: &mut crate::catalog::CatalogEntry, bytes: u64| e.size_bytes = bytes;
+
+        let mut t = tiny;
+        sized(&mut t, 60_000_000);
+        let mut m = mid;
+        sized(&mut m, 300_000_000);
+        let mut h = huge;
+        sized(&mut h, 900_000_000);
+
+        assert!(!Filter::Balanced.passes(&t, &machine));
+        assert!(Filter::Balanced.passes(&m, &machine));
+        assert!(!Filter::Balanced.passes(&h, &machine));
+        assert!(matches!(
+            RequirementCheck::Ok,
+            RequirementCheck::Ok // sanity: the matcher variant exists
+        ));
     }
 }
