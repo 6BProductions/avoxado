@@ -161,6 +161,20 @@ impl RevisionPlanner {
         self.rewrite_tail(new_tail).unwrap_or(Step::Steady)
     }
 
+    /// T5 tracking: measure drift against the segment's frozen prefix
+    /// without touching the tail — in append-only mode the target never
+    /// holds a tail, so the planner's tail stays empty and only
+    /// [`RevisionPlanner::commit`] moves the boundary.
+    pub fn observe_draft(&mut self, hypothesis: &str) {
+        if self.fresh_segment {
+            self.fresh_segment = false;
+            self.segment_prefix.clear();
+        }
+        if !hypothesis.starts_with(self.segment_prefix.as_str()) {
+            self.stats.drifts += 1;
+        }
+    }
+
     /// Endpoint: the segment's final text (post-refine) replaces the
     /// displayed tail atomically, then the boundary advances past it.
     /// The tail must be empty afterwards: what the injector showed is
@@ -184,9 +198,13 @@ impl RevisionPlanner {
     }
 
     /// Append-only commit for T5 (no tail was ever injected): the final
-    /// text is new committed text, to be typed once at the boundary.
+    /// text is new committed text, typed once at the boundary. The
+    /// commit doubles as the segment close — the next hypothesis starts
+    /// a fresh segment for drift purposes.
     pub fn commit(&mut self, final_text: &str) {
         self.commit_text(final_text);
+        self.segment_prefix.clear();
+        self.fresh_segment = true;
     }
 
     /// The human typed. Freeze the tail exactly as currently displayed
@@ -388,5 +406,32 @@ mod tests {
         assert_eq!(stats.typed, 11);
         assert_eq!(stats.committed, 11);
         assert!((stats.flicker() - 1.0).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod t5_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    /// The T5 flow: track drafts, commit finals — the tail stays empty
+    /// because append-only never injects one, and each commit closes the
+    /// segment (the next hypothesis is fresh, not a continuation).
+    #[test]
+    fn append_only_tracks_and_commits_without_a_tail() {
+        let mut planner = RevisionPlanner::new();
+        planner.observe_draft("hello wor");
+        assert_eq!(planner.tail(), "");
+        assert_eq!(planner.stats().drifts, 0);
+        planner.commit("hello world");
+        assert_eq!(planner.committed(), "hello world");
+        assert_eq!(planner.tail(), "");
+        // The next segment's unrelated text is not "drift": commits are
+        // segment boundaries in append-only mode.
+        planner.observe_draft("next sentence");
+        assert_eq!(planner.stats().drifts, 0);
+        planner.commit("next sentence");
+        assert_eq!(planner.committed(), "hello worldnext sentence");
     }
 }

@@ -180,8 +180,11 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
         text: pipeline.text,
     });
     session.send(crate::session::Command::SetSegmenter(
-        crate::session::load_vad(&paths.models_dir),
+        crate::session::load_vad(&paths.models_dir, &config.continuous),
     ));
+    if config.continuous.enabled {
+        session.send(crate::session::Command::SetContinuous(true));
+    }
 
     // Switchboard: the zero-privilege control surface. Compositor
     // shortcuts / scripts / tray tools talk to the daemon here; no `input`

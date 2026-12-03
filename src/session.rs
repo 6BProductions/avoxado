@@ -214,6 +214,11 @@ struct Controller {
     /// and VAD-driven segment finalization).
     #[cfg(feature = "continuous")]
     speech_active: bool,
+    /// The draft planner (ADR-0001's committed+tail model). In T5 mode
+    /// it tracks commits and measures drift; revision steps arrive with
+    /// the M3 injection tiers.
+    #[cfg(feature = "continuous")]
+    planner: avoxado_draft::RevisionPlanner,
     /// Capture handle while listening (dropped to stop the stream).
     #[cfg(feature = "mic")]
     capture: Option<avoxado_audio::Capture>,
@@ -257,6 +262,8 @@ impl Controller {
             segmenter: None,
             #[cfg(feature = "continuous")]
             speech_active: false,
+            #[cfg(feature = "continuous")]
+            planner: avoxado_draft::RevisionPlanner::new(),
             capture: None,
             capture_started: std::time::Instant::now(),
             capture_ui,
@@ -293,6 +300,8 @@ impl Controller {
             segmenter: None,
             #[cfg(feature = "continuous")]
             speech_active: false,
+            #[cfg(feature = "continuous")]
+            planner: avoxado_draft::RevisionPlanner::new(),
             capture_placeholder: (),
         }
     }
@@ -358,6 +367,7 @@ impl Controller {
             self.draft_polls = 0;
             self.draft_decode_us = 0;
             self.speech_active = false;
+            self.planner.reset();
         }
         if let Some(vad) = self.segmenter.as_mut() {
             vad.reset();
@@ -497,9 +507,14 @@ impl Controller {
                     });
             #[cfg(feature = "continuous")]
             if self.draft_polls > 0 {
+                let stats = self.planner.stats();
                 tracing::info!(
                     polls = self.draft_polls,
                     avg_decode_us = (self.draft_decode_us / u128::from(self.draft_polls)) as u64,
+                    committed_graphemes = stats.committed,
+                    revisions = stats.revisions,
+                    drifts = stats.drifts,
+                    flicker = format!("{:.3}", stats.flicker()),
                     "draft pipeline session summary"
                 );
             }
@@ -973,7 +988,15 @@ fn process_slice(
             controller.draft_decode_us += decode_us;
             controller.draft_polls += 1;
             if let Some((stable, tentative)) = draft {
-                let _ = events.send(CoreEvent::PartialDraft { stable, tentative });
+                let _ = events.send(CoreEvent::PartialDraft {
+                    stable: stable.clone(),
+                    tentative: tentative.clone(),
+                });
+                // T5 tracking: drift metrics only — nothing here is
+                // injected until an endpoint commits it.
+                let mut full = stable;
+                full.push_str(&tentative);
+                controller.planner.observe_draft(&full);
             }
             type_streamed_finals(controller, events, finals);
         } else {
@@ -1034,6 +1057,11 @@ fn type_streamed_finals(
             let _ = events.send(CoreEvent::Error {
                 message: format!("typing failed: {e}"),
             });
+        } else {
+            // T5 commit boundary: the text is in the target and
+            // untouchable from here on (ADR-0001 §1).
+            #[cfg(feature = "continuous")]
+            controller.planner.commit(&text);
         }
     }
 }
@@ -1113,9 +1141,18 @@ pub fn build_streaming(
 /// segmenter, if present. `None` is fine: endpoints then come from the
 /// engines alone.
 #[cfg(feature = "sherpa")]
-pub fn load_vad(models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Segmenter>> {
+pub fn load_vad(
+    models_dir: &std::path::Path,
+    cfg: &avoxado_core::ContinuousCfg,
+) -> Option<Box<dyn avoxado_core::Segmenter>> {
+    use avoxado_engine_sherpa::VadParams;
     let dir = models_dir.join(".vad").join("vad-silero");
-    avoxado_engine_sherpa::SileroVad::load(&dir)
+    let params = VadParams {
+        threshold: cfg.vad_threshold(),
+        min_silence: cfg.vad_silence_seconds(),
+        ..VadParams::default()
+    };
+    avoxado_engine_sherpa::SileroVad::load_with(&dir, params)
         .map(|vad| Box::new(vad) as Box<dyn avoxado_core::Segmenter>)
         .ok()
 }
@@ -1123,7 +1160,10 @@ pub fn load_vad(models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Se
 /// Without the sherpa feature there is no VAD implementation; endpoints
 /// then come from the engines alone.
 #[cfg(not(feature = "sherpa"))]
-pub fn load_vad(_models_dir: &std::path::Path) -> Option<Box<dyn avoxado_core::Segmenter>> {
+pub fn load_vad(
+    _models_dir: &std::path::Path,
+    _cfg: &avoxado_core::ContinuousCfg,
+) -> Option<Box<dyn avoxado_core::Segmenter>> {
     None
 }
 
@@ -1447,6 +1487,11 @@ mod tests {
             "got {events:?}"
         );
         assert_eq!(controller.draft_polls, 2);
+
+        // T5 commit boundaries: every typed final grows the planner's
+        // committed prefix (ADR-0001 §1, monotonic).
+        assert_eq!(controller.planner.committed(), "hello world");
+        assert_eq!(controller.planner.tail(), "");
     }
 
     /// A typer that remembers what it was asked to type.

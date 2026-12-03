@@ -286,6 +286,24 @@ fn draw_general(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         ui.add_space(8.0);
     }
 
+    // --- Continuous dictation ---
+    widgets::section(ui, theme, "Continuous dictation", |ui| {
+        let mut enabled = app.continuous_enabled;
+        if widgets::toggle_switch(ui, theme, &mut enabled, "Dictate live (experimental)").changed()
+        {
+            app.set_continuous_enabled(enabled);
+        }
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(
+            egui::RichText::new(
+                "Text appears while you speak and corrects itself before                  settling. Works with the live Zipformer and Moonshine                  models; the VAD model below makes sentence endings snappy.",
+            )
+            .small()
+            .color(theme.muted),
+        ));
+        ui.add_space(8.0);
+    });
+
     // --- Walkthrough ---
     widgets::section(ui, theme, "Walkthrough", |ui| {
         let mut show = app.show_walkthrough;

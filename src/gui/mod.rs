@@ -301,6 +301,8 @@ pub struct App {
     /// Catalog index awaiting a "download anyway" confirmation after an
     /// advisory requirement check (see ADR §6.5 of the design doc).
     download_confirm: Option<usize>,
+    /// Continuous-dictation toggle state (persisted via config).
+    continuous_enabled: bool,
     /// Open hardware-requirement modal (hard-gated download).
     hw_modal: Option<crate::catalog::Requirements>,
     /// Press-to-talk press timestamp on the hero button (click vs hold).
@@ -448,6 +450,7 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         machine: crate::hwprobe::probe(),
         download_confirm: None,
         hw_modal: None,
+        continuous_enabled: config.continuous.enabled,
         arm_delete: None,
         pending_delete: None,
         session_error: None,
@@ -526,8 +529,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         theme_applied: None,
         editing_transcript: None,
         toast: None,
-        vad_sensitivity: 2,
-        silence_timeout_sec: 1.2,
+        vad_sensitivity: config.continuous.vad_sensitivity.clamp(1, 3),
+        silence_timeout_sec: (config.continuous.silence_ms as f32 / 1000.0).clamp(0.8, 3.0),
         audio_test_timer: None,
         audio_test_result: None,
         model_search: String::new(),
@@ -553,6 +556,10 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
     // The session starts with no processors at all: the plug-ins' own, on their
     // saved settings, have to arrive before the first utterance.
     app.rebuild_pipeline();
+    // Continuous mode from the saved settings (the toggle re-sends it).
+    app.session.send(crate::session::Command::SetContinuous(
+        config.continuous.enabled,
+    ));
 
     // Queue the initial model before the desktop shortcut can reach the controller.
     app.auto_activate();
@@ -1037,6 +1044,37 @@ impl App {
         }
     }
 
+    /// Toggle continuous dictation: persist the choice and apply it to
+    /// the live controller (idle models re-slot immediately).
+    fn set_continuous_enabled(&mut self, enabled: bool) {
+        self.continuous_enabled = enabled;
+        self.session.send(Command::SetContinuous(enabled));
+        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
+        if config.continuous.enabled == enabled {
+            return;
+        }
+        config.continuous.enabled = enabled;
+        if let Err(error) = config.save(&self.config_paths) {
+            debug!(error = %error, "could not persist the continuous setting");
+        }
+    }
+
+    /// Apply the VAD controls: persist them, and hand the segmenter a
+    /// fresh tuning (drop-and-reload is cheap for a 2 MB model).
+    fn apply_vad_settings(&mut self) {
+        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
+        config.continuous.vad_sensitivity = self.vad_sensitivity.clamp(1, 3);
+        config.continuous.silence_ms = (self.silence_timeout_sec * 1000.0) as u32;
+        if let Err(error) = config.save(&self.config_paths) {
+            debug!(error = %error, "could not persist the VAD settings");
+        }
+        self.session
+            .send(Command::SetSegmenter(crate::session::load_vad(
+                &self.config_paths.models_dir,
+                &config.continuous,
+            )));
+    }
+
     /// Open a link in the system browser. The handler runs detached with
     /// its own output silenced, and the child is kept for [`App::poll_open_child`]:
     /// a handler that exits nonzero (a stale or missing default browser —
@@ -1442,10 +1480,15 @@ impl App {
             audio: pipeline.audio,
             text: pipeline.text,
         });
-        // The VAD rides along: endpoints + decode gating when installed.
+        // The VAD rides along: endpoints + decode gating when installed,
+        // tuned by the saved sensitivity/hangover settings.
+        let continuous = Config::load(None, &self.config_paths)
+            .map(|config| config.continuous)
+            .unwrap_or_default();
         self.session
             .send(Command::SetSegmenter(crate::session::load_vad(
                 &self.config_paths.models_dir,
+                &continuous,
             )));
     }
 

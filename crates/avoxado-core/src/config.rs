@@ -120,6 +120,49 @@ impl Default for OnboardingCfg {
     }
 }
 
+/// Continuous-dictation settings (feature `continuous` at runtime).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ContinuousCfg {
+    /// Whether sessions run the draft pipeline (stabilized partials,
+    /// VAD endpoints) instead of the legacy batch path.
+    pub enabled: bool,
+    /// VAD sensitivity preset 1 (strict) … 3 (eager); maps onto the
+    /// Silero speech-probability threshold 0.6 / 0.5 / 0.35.
+    pub vad_sensitivity: u8,
+    /// Trailing-silence hangover in milliseconds before a segment
+    /// closes (clamped to 300–600 in the engine).
+    pub silence_ms: u32,
+}
+
+impl Default for ContinuousCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            vad_sensitivity: 2,
+            silence_ms: 400,
+        }
+    }
+}
+
+impl ContinuousCfg {
+    /// The Silero speech-probability threshold for the sensitivity preset.
+    pub fn vad_threshold(&self) -> f32 {
+        match self.vad_sensitivity {
+            1 => 0.6,
+            3 => 0.35,
+            _ => 0.5,
+        }
+    }
+
+    /// The hangover in seconds. The engine default is the spec's
+    /// 300–600 ms band; the GUI's utterance-cutoff control widens it up
+    /// to 3 s for users who pause mid-thought.
+    pub fn vad_silence_seconds(&self) -> f32 {
+        (self.silence_ms.clamp(300, 3_000) as f32) / 1000.0
+    }
+}
+
 /// New-version checks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -158,6 +201,8 @@ pub struct Config {
     pub onboarding: OnboardingCfg,
     /// New-version checks.
     pub updates: UpdatesCfg,
+    /// Continuous-dictation settings.
+    pub continuous: ContinuousCfg,
 }
 
 impl Default for Config {
@@ -173,6 +218,7 @@ impl Default for Config {
             autostart: AutostartCfg::default(),
             onboarding: OnboardingCfg::default(),
             updates: UpdatesCfg::default(),
+            continuous: ContinuousCfg::default(),
         }
     }
 }
@@ -328,5 +374,30 @@ mod tests {
         let mut cfg = Config::default();
         cfg.apply(&Overrides::default());
         assert_eq!(cfg.model, None);
+    }
+
+    /// The VAD preset maps onto the design thresholds; the hangover
+    /// clamps to the engine's accepted band (0.8–3.0 s from the GUI).
+    #[test]
+    fn continuous_cfg_maps_vad_params() {
+        let mut cfg = ContinuousCfg::default();
+        assert!(!cfg.enabled);
+        assert!((cfg.vad_threshold() - 0.5).abs() < 1e-6);
+        cfg.vad_sensitivity = 1;
+        assert!((cfg.vad_threshold() - 0.6).abs() < 1e-6);
+        cfg.vad_sensitivity = 3;
+        assert!((cfg.vad_threshold() - 0.35).abs() < 1e-6);
+        // Out-of-range presets fall back to balanced.
+        cfg.vad_sensitivity = 9;
+        assert!((cfg.vad_threshold() - 0.5).abs() < 1e-6);
+
+        cfg.silence_ms = 400;
+        assert!((cfg.vad_silence_seconds() - 0.4).abs() < 1e-6);
+        cfg.silence_ms = 100; // below the band: clamped up
+        assert!((cfg.vad_silence_seconds() - 0.3).abs() < 1e-6);
+        cfg.silence_ms = 3_000; // GUI's longest pause
+        assert!((cfg.vad_silence_seconds() - 3.0).abs() < 1e-6);
+        cfg.silence_ms = 10_000; // clamped down
+        assert!((cfg.vad_silence_seconds() - 3.0).abs() < 1e-6);
     }
 }
