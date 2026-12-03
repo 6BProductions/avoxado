@@ -979,8 +979,28 @@ fn run_loop(
                     controller.audio = audio;
                     controller.text = text;
                 }
-                Ok(Command::PauseSession) => controller.pause(&events),
-                Ok(Command::ResumeSession) => controller.resume(&events),
+                Ok(Command::PauseSession) => {
+                    #[cfg(feature = "mic")]
+                    controller.pause(&events);
+                    #[cfg(not(feature = "mic"))]
+                    {
+                        let _ = events.send(CoreEvent::Error {
+                            message: "built without mic capture — rebuild with --features mic"
+                                .to_owned(),
+                        });
+                    }
+                }
+                Ok(Command::ResumeSession) => {
+                    #[cfg(feature = "mic")]
+                    controller.resume(&events);
+                    #[cfg(not(feature = "mic"))]
+                    {
+                        let _ = events.send(CoreEvent::Error {
+                            message: "built without mic capture — rebuild with --features mic"
+                                .to_owned(),
+                        });
+                    }
+                }
                 Ok(Command::ToggleSession) => controller.toggle(&events),
                 Err(_) => return, // command channel closed: front-end gone
             }
