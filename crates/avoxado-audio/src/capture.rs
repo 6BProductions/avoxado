@@ -19,10 +19,15 @@ use tracing::{debug, warn};
 use crate::ring::SpscRing;
 use crate::{Error, Resampler, Result, TARGET_SAMPLE_RATE, WaveformFeed, resample};
 
-/// Ring capacity in frames (~16 ms each at 16 kHz ⇒ 128 chunks ≈ 2 s).
+/// Ring capacity in frames: 8 s at 16 kHz (512 KB). The consumer is the
+/// session thread, and it blocks while a decode runs — in live dictation
+/// a windowed decode of a long segment takes seconds on a slow machine —
+/// so the ring must hold far more than one poll interval of the loop.
+/// (The constant once worked out to 2 048 frames = 128 ms, a 28 ms
+/// margin over the loop's 100 ms poll, despite a comment claiming 2 s.)
 /// A full ring means the consumer stalled; the push drops and counts
 /// rather than ever stalling the audio callback.
-const RING_FRAMES: usize = 128 * 16;
+const RING_FRAMES: usize = 8 * TARGET_SAMPLE_RATE as usize;
 
 /// List the input device names (GUI picker, `doctor`).
 pub fn input_device_names() -> Result<Vec<String>> {
@@ -245,4 +250,26 @@ where
         )
         .map_err(|e| Error::Capture(format!("open stream: {e}")))?;
     Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    /// The ring must outlast a slow decode by a wide margin: the session
+    /// thread blocks for the whole decode and every frame that arrives
+    /// meanwhile waits in the ring. At its old 128 ms it dropped audio
+    /// whenever a windowed decode ran long.
+    #[test]
+    fn capture_ring_holds_eight_seconds() {
+        let ring = SpscRing::new(RING_FRAMES);
+        assert!(
+            ring.capacity() >= 8 * TARGET_SAMPLE_RATE as usize,
+            "ring holds {} frames = {} ms",
+            ring.capacity(),
+            ring.capacity() * 1000 / TARGET_SAMPLE_RATE as usize
+        );
+    }
 }
