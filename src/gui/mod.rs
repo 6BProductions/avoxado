@@ -1588,8 +1588,14 @@ impl App {
 
         if let Some(capture) = &self.settings_probe {
             let mut peak = None::<f32>;
-            while let Ok(chunk) = capture.chunks().try_recv() {
-                let chunk_peak = chunk
+            // Drain the capture ring slice by slice, folding the peak.
+            let mut scratch = [0.0f32; 512]; // ~32 ms at 16 kHz
+            loop {
+                let n = capture.read(&mut scratch);
+                if n == 0 {
+                    break;
+                }
+                let chunk_peak = scratch[..n]
                     .iter()
                     .fold(0.0f32, |max, sample| max.max(sample.abs()));
                 peak = Some(peak.map_or(chunk_peak, |value| value.max(chunk_peak)));

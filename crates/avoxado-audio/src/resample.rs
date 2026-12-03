@@ -29,6 +29,12 @@ pub struct Resampler {
     next_out_src: usize,
     /// Last sample of the previous chunk (interpolation-path continuity).
     previous: f32,
+    /// Persistent scratch: chunk-with-history, then the two filter
+    /// stages. Kept between pushes so a steady-state capture callback
+    /// never allocates; [`Resampler::push_into`] only ever extends them.
+    buffered: Vec<f32>,
+    stage1: Vec<f32>,
+    stage2: Vec<f32>,
 }
 
 impl Resampler {
@@ -40,21 +46,37 @@ impl Resampler {
             hist_base: 0,
             next_out_src: 0,
             previous: 0.0,
+            buffered: Vec::new(),
+            stage1: Vec::new(),
+            stage2: Vec::new(),
         }
     }
 
-    /// Convert one chunk, carrying state for the next call. An empty chunk
-    /// yields empty output; identity-rate input passes through untouched.
-    pub fn push(&mut self, chunk: &[f32]) -> Vec<f32> {
+    /// Convert one chunk into `out` (cleared first), carrying state for
+    /// the next call. The capture callback uses this with a reused
+    /// buffer: once scratch capacities settle, nothing allocates.
+    /// An empty chunk yields empty output; identity-rate input passes
+    /// through untouched.
+    pub fn push_into(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
+        out.clear();
         if self.source_rate == TARGET_SAMPLE_RATE || chunk.is_empty() {
             self.previous = chunk.last().copied().unwrap_or(self.previous);
-            return chunk.to_vec();
+            out.extend_from_slice(chunk);
+            return;
         }
         if self.source_rate % TARGET_SAMPLE_RATE == 0 {
-            self.decimate_box(chunk)
+            self.decimate_box(chunk, out);
         } else {
-            self.interpolate(chunk)
+            self.interpolate(chunk, out);
         }
+    }
+
+    /// Convert one chunk, returning a fresh buffer. Convenience for
+    /// call sites off the audio path (tests, tooling).
+    pub fn push(&mut self, chunk: &[f32]) -> Vec<f32> {
+        let mut out = Vec::new();
+        self.push_into(chunk, &mut out);
+        out
     }
 
     /// Called when the stream ends. Kept as a method so call sites express
@@ -67,23 +89,21 @@ impl Resampler {
     /// Integer-ratio path: cascaded sliding-box anti-alias filter (nulls at
     /// multiples of the decimation frequency), then one output every `m`
     /// source samples. Chunked input is exact vs a whole-stream conversion.
-    fn decimate_box(&mut self, chunk: &[f32]) -> Vec<f32> {
+    fn decimate_box(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
         let m = (self.source_rate / TARGET_SAMPLE_RATE) as usize;
         let hist_len = FILTER_STAGES * (m - 1);
         let first_chunk = self.hist.is_empty();
 
-        let mut buffered = std::mem::take(&mut self.hist);
         let buffered_base = self.hist_base;
-        buffered.extend_from_slice(chunk);
+        let buffered = assemble(&mut self.buffered, &self.hist, chunk);
 
-        let s1 = sliding_average(&buffered, m, first_chunk);
-        let s2 = sliding_average(&s1, m, first_chunk);
+        sliding_average_into(buffered, m, first_chunk, &mut self.stage1);
+        sliding_average_into(&self.stage1, m, first_chunk, &mut self.stage2);
 
         // Emit every m-th smoothed sample that is finalized (sliding
         // filters only use past samples, so everything computed is final).
-        let mut out = Vec::new();
         while let Some(local) = self.next_out_src.checked_sub(buffered_base) {
-            let Some(value) = s2.get(local) else {
+            let Some(value) = self.stage2.get(local) else {
                 break;
             };
             out.push(*value);
@@ -92,29 +112,26 @@ impl Resampler {
 
         // Keep the raw tail as context for the next chunk.
         let keep_from = buffered.len().saturating_sub(hist_len);
-        self.hist = buffered[keep_from..].to_vec();
+        replace_hist(&mut self.hist, &buffered[keep_from..]);
         self.hist_base = buffered_base + keep_from;
-        out
     }
 
     /// Non-integer path: cascaded sliding-box anti-alias, then linear
     /// interpolation with carried phase. (Interpolation points land on
     /// smoothed samples; sub-sample precision is unnecessary for speech.)
-    fn interpolate(&mut self, chunk: &[f32]) -> Vec<f32> {
+    fn interpolate(&mut self, chunk: &[f32], out: &mut Vec<f32>) {
         let ratio = f64::from(self.source_rate) / f64::from(TARGET_SAMPLE_RATE);
         let span = ratio.ceil() as usize;
         let first_chunk = self.hist.is_empty();
 
-        let mut buffered = std::mem::take(&mut self.hist);
         let buffered_base = self.hist_base;
-        buffered.extend_from_slice(chunk);
+        let buffered = assemble(&mut self.buffered, &self.hist, chunk);
 
-        let s1 = sliding_average(&buffered, span, first_chunk);
-        let s2 = sliding_average(&s1, span, first_chunk);
+        sliding_average_into(buffered, span, first_chunk, &mut self.stage1);
+        sliding_average_into(&self.stage1, span, first_chunk, &mut self.stage2);
 
-        let mut out = Vec::new();
         while let Some(local) = self.next_out_src.checked_sub(buffered_base) {
-            let Some(b) = s2.get(local) else {
+            let Some(b) = self.stage2.get(local) else {
                 break;
             };
             out.push(*b);
@@ -122,19 +139,35 @@ impl Resampler {
         }
 
         let keep_from = buffered.len().saturating_sub(span * FILTER_STAGES);
-        self.hist = buffered[keep_from..].to_vec();
+        replace_hist(&mut self.hist, &buffered[keep_from..]);
         self.hist_base = buffered_base + keep_from;
         self.previous = buffered.last().copied().unwrap_or(self.previous);
-        out
     }
 }
 
+/// Join carried history and the new chunk into the persistent scratch
+/// buffer (cleared, then extended — no reallocation once capacity
+/// settles) and return the whole joined slice.
+fn assemble<'a>(scratch: &'a mut Vec<f32>, hist: &[f32], chunk: &[f32]) -> &'a [f32] {
+    scratch.clear();
+    scratch.extend_from_slice(hist);
+    scratch.extend_from_slice(chunk);
+    scratch
+}
+
+/// Replace the carried history, reusing the buffer's capacity.
+fn replace_hist(hist: &mut Vec<f32>, tail: &[f32]) {
+    hist.clear();
+    hist.extend_from_slice(tail);
+}
+
 /// Sliding average of width `span` (stride 1 — preserves the sample
-/// count). With `narrow_head`, the first `span - 1` windows narrow (true
-/// stream start); otherwise full windows assume carried history exists.
-fn sliding_average(samples: &[f32], span: usize, narrow_head: bool) -> Vec<f32> {
+/// count), written into a reused output buffer. With `narrow_head`, the
+/// first `span - 1` windows narrow (true stream start); otherwise full
+/// windows assume carried history exists.
+fn sliding_average_into(samples: &[f32], span: usize, narrow_head: bool, out: &mut Vec<f32>) {
     let span = span.max(1);
-    let mut out = Vec::with_capacity(samples.len());
+    out.clear();
     let mut sum = 0.0f32;
     let mut filled = 0usize;
     for (i, sample) in samples.iter().enumerate() {
@@ -147,19 +180,29 @@ fn sliding_average(samples: &[f32], span: usize, narrow_head: bool) -> Vec<f32> 
         let width = if narrow_head { filled } else { span };
         out.push(sum / width as f32);
     }
-    out
+}
+
+/// Mix interleaved multi-channel samples down to mono (channel average),
+/// into a reused buffer.
+pub fn to_mono_into(interleaved: &[f32], channels: u16, out: &mut Vec<f32>) {
+    out.clear();
+    if channels <= 1 {
+        out.extend_from_slice(interleaved);
+        return;
+    }
+    let channels = channels as usize;
+    out.extend(
+        interleaved
+            .chunks_exact(channels)
+            .map(|frame| frame.iter().sum::<f32>() / channels as f32),
+    );
 }
 
 /// Mix interleaved multi-channel samples down to mono (channel average).
 pub fn to_mono(interleaved: &[f32], channels: u16) -> Vec<f32> {
-    if channels <= 1 {
-        return interleaved.to_vec();
-    }
-    let channels = channels as usize;
-    interleaved
-        .chunks_exact(channels)
-        .map(|frame| frame.iter().sum::<f32>() / channels as f32)
-        .collect()
+    let mut out = Vec::new();
+    to_mono_into(interleaved, channels, &mut out);
+    out
 }
 
 #[cfg(test)]
