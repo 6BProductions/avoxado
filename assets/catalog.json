@@ -270,7 +270,13 @@
      "size": 1081140203,
      "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1"
     }
-   ]
+   ],
+   "requirements": {
+    "accelerator": "cuda",
+    "min_vram_gb": 6,
+    "min_ram_gb": 8,
+    "cpu_fallback": "slow"
+   }
   },
   {
    "id": "tiny-en-q8_0",
@@ -510,7 +516,13 @@
      "size": 3095033483,
      "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
     }
-   ]
+   ],
+   "requirements": {
+    "accelerator": "cuda",
+    "min_vram_gb": 6,
+    "min_ram_gb": 8,
+    "cpu_fallback": "slow"
+   }
   },
   {
    "id": "large-v2",
@@ -530,7 +542,13 @@
      "size": 1080732091,
      "sha256": "3a214837221e4530dbc1fe8d734f302af393eb30bd0ed046042ebf4baf70f6f2"
     }
-   ]
+   ],
+   "requirements": {
+    "accelerator": "cuda",
+    "min_vram_gb": 6,
+    "min_ram_gb": 8,
+    "cpu_fallback": "slow"
+   }
   },
   {
    "id": "large-v2-q8_0",
@@ -550,7 +568,13 @@
      "size": 1656129691,
      "sha256": "fef54e6d898246a65c8285bfa83bd1807e27fadf54d5d4e81754c47634737e8c"
     }
-   ]
+   ],
+   "requirements": {
+    "accelerator": "cuda",
+    "min_vram_gb": 6,
+    "min_ram_gb": 8,
+    "cpu_fallback": "slow"
+   }
   },
   {
    "id": "zipformer-en",

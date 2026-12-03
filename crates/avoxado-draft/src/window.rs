@@ -188,9 +188,10 @@ impl StreamingBackend for WindowedStream {
             return Ok(None);
         }
         self.engine.push(&self.window);
-        let text = self.engine.flush()?.and_then(|transcript| {
-            transcript.finals.into_iter().next()
-        });
+        let text = self
+            .engine
+            .flush()?
+            .and_then(|transcript| transcript.finals.into_iter().next());
         self.reset();
         Ok(text)
     }

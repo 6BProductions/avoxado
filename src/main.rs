@@ -15,6 +15,8 @@ mod cosmic;
 mod gnome;
 #[cfg(feature = "gui")]
 mod gui;
+#[cfg(feature = "gui")]
+mod hwprobe;
 #[cfg(all(feature = "gui", target_os = "linux"))]
 mod launcher;
 mod plugins;

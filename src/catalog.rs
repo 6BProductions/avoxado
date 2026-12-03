@@ -66,6 +66,9 @@ struct CatalogEntryJson {
     /// classify deterministically.
     #[serde(default)]
     manifest: Option<CatalogManifestJson>,
+    /// Hardware the model wants; absent means "runs anywhere".
+    #[serde(default)]
+    requirements: Option<RequirementsJson>,
 }
 
 /// What a catalog entry is used for.
@@ -164,6 +167,8 @@ pub struct CatalogEntry {
     pub badge: Option<String>,
     /// What this entry is used for (engine model vs auxiliary tool).
     pub role: Role,
+    /// Hardware requirements when the entry declares them.
+    pub requirements: Option<Requirements>,
     /// The pinned files that make up this model.
     pub files: Vec<CatalogFile>,
     /// Optional manifest to write as `model.toml` on install.
@@ -246,6 +251,186 @@ impl CatalogEntry {
     }
 }
 
+/// What hardware a model wants.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RequirementsJson {
+    accelerator: String,
+    #[serde(default)]
+    min_vram_gb: Option<f32>,
+    #[serde(default)]
+    min_ram_gb: Option<f32>,
+    /// What happens without the accelerator: "ok" (irrelevant),
+    /// "slow" (advisory: runs, badly), "none" (hard gate: cannot run).
+    #[serde(default)]
+    cpu_fallback: String,
+}
+
+/// Parsed hardware requirements of one catalog entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Requirements {
+    /// The accelerator this model is built for.
+    pub accelerator: Accelerator,
+    /// Minimum VRAM (or unified memory) in GB.
+    pub min_vram_gb: Option<f32>,
+    /// Minimum system RAM in GB.
+    pub min_ram_gb: Option<f32>,
+    /// What happens without the accelerator.
+    pub cpu_fallback: CpuFallback,
+}
+
+/// What a model does on a machine without its accelerator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuFallback {
+    /// Runs fine without it (the accelerator is an optimization).
+    Ok,
+    /// Runs, painfully — warn before a multi-GB download.
+    Slow,
+    /// Cannot run — refuse the download.
+    None,
+}
+
+/// The accelerators a model can target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accelerator {
+    /// No accelerator involved; CPU is the intended target.
+    Cpu,
+    /// NVIDIA CUDA (VRAM reported by nvidia-smi).
+    Cuda,
+    /// Apple Silicon (unified memory stands in for VRAM).
+    AppleSilicon,
+    /// Any GPU helps, but none is required.
+    AnyGpu,
+    /// Detection failed — gates degrade to advisory wording.
+    #[allow(dead_code)] // constructed by the macOS/Intel probe path only
+    Unknown,
+}
+
+impl Accelerator {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "cpu" => Some(Self::Cpu),
+            "cuda" => Some(Self::Cuda),
+            "metal" | "apple-silicon" => Some(Self::AppleSilicon),
+            "any-gpu" => Some(Self::AnyGpu),
+            _ => None,
+        }
+    }
+}
+
+/// This machine's hardware facts, probed once and cached by the UI.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MachineProfile {
+    pub accelerator: Accelerator,
+    pub vram_gb: Option<f32>,
+    pub ram_gb: Option<f32>,
+    /// Whether detection actually succeeded (unverified machines are
+    /// never hard-gated).
+    pub verified: bool,
+}
+
+/// The verdict for one model on one machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RequirementCheck {
+    /// This machine can run the model as intended.
+    Ok,
+    /// It will run, badly: download may proceed after a warning.
+    Advisory(String),
+    /// It cannot run here: the download would be wasted gigabytes.
+    Unmet(String),
+}
+
+impl Requirements {
+    fn parse(json: RequirementsJson) -> Option<Self> {
+        Some(Self {
+            accelerator: Accelerator::parse(&json.accelerator)?,
+            min_vram_gb: json.min_vram_gb,
+            min_ram_gb: json.min_ram_gb,
+            cpu_fallback: match json.cpu_fallback.as_str() {
+                "ok" | "" => CpuFallback::Ok,
+                "slow" => CpuFallback::Slow,
+                "none" => CpuFallback::None,
+                _ => return None,
+            },
+        })
+    }
+
+    /// A short chip for the model card ("CUDA · 6 GB").
+    pub fn tag(&self) -> String {
+        let accel = match self.accelerator {
+            Accelerator::Cuda => "CUDA",
+            Accelerator::AppleSilicon => "APPLE SI",
+            Accelerator::AnyGpu => "GPU",
+            Accelerator::Cpu | Accelerator::Unknown => "CPU",
+        };
+        match self.min_vram_gb {
+            Some(gb) if gb >= 1.0 => format!("{accel} · {} GB", gb as u32),
+            _ => accel.to_owned(),
+        }
+    }
+
+    /// Does this machine meet the requirements?
+    pub fn check(&self, machine: &MachineProfile) -> RequirementCheck {
+        // RAM gates are advisory in either direction: an unreported RAM
+        // figure never blocks, a shortfall only warns.
+        if let Some(min_ram) = self.min_ram_gb
+            && let Some(ram) = machine.ram_gb
+            && ram < min_ram
+        {
+            return RequirementCheck::Advisory(format!(
+                "this machine reports {ram:.0} GB RAM; the model asks for {min_ram:.0} GB"
+            ));
+        }
+        // The intended accelerator present (or a better one)? Fine.
+        // An Unknown machine accelerator never counts as a match —
+        // unverified hardware must not pass a hard gate; the fallback
+        // path below degrades those to advisory instead.
+        let has_accelerator = match (self.accelerator, machine.accelerator) {
+            (Accelerator::Cpu, _) => true,
+            (Accelerator::Cuda, Accelerator::Cuda)
+            | (Accelerator::AppleSilicon, Accelerator::AppleSilicon) => self
+                .min_vram_gb
+                .is_none_or(|min| machine.vram_gb.is_some_and(|vram| vram >= min)),
+            (Accelerator::AnyGpu, machine_accel) => {
+                matches!(
+                    machine_accel,
+                    Accelerator::Cuda | Accelerator::AppleSilicon | Accelerator::AnyGpu
+                )
+            }
+            _ => false,
+        };
+        if has_accelerator {
+            return RequirementCheck::Ok;
+        }
+        match self.cpu_fallback {
+            CpuFallback::Ok => RequirementCheck::Ok,
+            CpuFallback::Slow => RequirementCheck::Advisory(
+                "will run, but very slowly on this machine's CPU".to_owned(),
+            ),
+            CpuFallback::None => {
+                if machine.verified {
+                    RequirementCheck::Unmet(format!(
+                        "needs a {} GPU{} — none found on this machine",
+                        match self.accelerator {
+                            Accelerator::Cuda => "CUDA",
+                            Accelerator::AppleSilicon => "Apple Silicon",
+                            _ => "compatible",
+                        },
+                        match self.min_vram_gb {
+                            Some(gb) => format!(" with ≥{} GB VRAM", gb as u32),
+                            None => String::new(),
+                        }
+                    ))
+                } else {
+                    // Unverified hardware: advisory wording only.
+                    RequirementCheck::Advisory(
+                        "requires a GPU this machine could not verify".to_owned(),
+                    )
+                }
+            }
+        }
+    }
+}
+
 /// Parse + validate the embedded catalog into runtime entries.
 fn parse_catalog(text: &str) -> Result<Vec<CatalogEntry>, String> {
     let file: CatalogFileShape =
@@ -299,15 +484,17 @@ fn parse_catalog(text: &str) -> Result<Vec<CatalogEntry>, String> {
             "~400ms"
         }
         .to_owned();
+        let requirements = model.requirements.and_then(Requirements::parse);
         let search_blob = format!(
-            "{} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {}",
             model.id,
             model.name,
             model.blurb,
             model.family,
             model.license,
             model.parameters,
-            model.badge.as_deref().unwrap_or_default()
+            model.badge.as_deref().unwrap_or_default(),
+            requirements.as_ref().map(|r| r.tag()).unwrap_or_default()
         )
         .to_lowercase();
         entries.push(CatalogEntry {
@@ -321,6 +508,7 @@ fn parse_catalog(text: &str) -> Result<Vec<CatalogEntry>, String> {
             curated: model.curated,
             badge: model.badge,
             role: model.role,
+            requirements,
             files,
             manifest,
             size_bytes,
@@ -746,6 +934,120 @@ mod tests {
                 "legacy id {legacy} missing"
             );
         }
+    }
+
+    /// The requirement matcher: Ok on the intended accelerator (with
+    /// VRAM), advisory on CPU with a slow fallback, unmet only for a
+    /// hard gate on verified hardware.
+    #[test]
+    fn requirement_checks_classify_honesty_first() {
+        use Accelerator::{AppleSilicon, Cpu, Cuda, Unknown};
+
+        let cuda_model = Requirements {
+            accelerator: Cuda,
+            min_vram_gb: Some(6.0),
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::None,
+        };
+        let good_gpu = MachineProfile {
+            accelerator: Cuda,
+            vram_gb: Some(24.0),
+            ram_gb: Some(32.0),
+            verified: true,
+        };
+        let small_gpu = MachineProfile {
+            accelerator: Cuda,
+            vram_gb: Some(4.0),
+            ram_gb: Some(16.0),
+            verified: true,
+        };
+        let cpu_only = MachineProfile {
+            accelerator: Cpu,
+            vram_gb: None,
+            ram_gb: Some(16.0),
+            verified: true,
+        };
+
+        assert_eq!(cuda_model.check(&good_gpu), RequirementCheck::Ok);
+        // VRAM shortfall on the right accelerator: still unmet (the
+        // model would OOM), honestly worded.
+        assert!(matches!(
+            cuda_model.check(&small_gpu),
+            RequirementCheck::Unmet(_)
+        ));
+        // Hard gate + verified CPU machine: unmet.
+        assert!(matches!(
+            cuda_model.check(&cpu_only),
+            RequirementCheck::Unmet(_)
+        ));
+
+        // Unverified hardware degrades to advisory, never blocks.
+        let unknown = MachineProfile {
+            accelerator: Unknown,
+            vram_gb: None,
+            ram_gb: None,
+            verified: false,
+        };
+        assert!(matches!(
+            cuda_model.check(&unknown),
+            RequirementCheck::Advisory(_)
+        ));
+
+        // The slow-CPU advisory path (big whisper models).
+        let slow_cpu_model = Requirements {
+            accelerator: Cuda,
+            min_vram_gb: Some(6.0),
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::Slow,
+        };
+        assert!(matches!(
+            slow_cpu_model.check(&cpu_only),
+            RequirementCheck::Advisory(_)
+        ));
+        assert_eq!(slow_cpu_model.check(&good_gpu), RequirementCheck::Ok);
+
+        // Apple Silicon gates match on unified memory.
+        let mlx_model = Requirements {
+            accelerator: AppleSilicon,
+            min_vram_gb: None,
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::None,
+        };
+        let mac = MachineProfile {
+            accelerator: AppleSilicon,
+            vram_gb: Some(16.0),
+            ram_gb: Some(16.0),
+            verified: true,
+        };
+        assert_eq!(mlx_model.check(&mac), RequirementCheck::Ok);
+        assert!(matches!(
+            mlx_model.check(&cpu_only),
+            RequirementCheck::Unmet(_)
+        ));
+
+        // RAM shortfall is advisory, never a hard block.
+        let ram_hungry = Requirements {
+            accelerator: Cpu,
+            min_vram_gb: None,
+            min_ram_gb: Some(64.0),
+            cpu_fallback: CpuFallback::Ok,
+        };
+        assert!(matches!(
+            ram_hungry.check(&cpu_only),
+            RequirementCheck::Advisory(_)
+        ));
+    }
+
+    /// The requirement chip stays short and searchable.
+    #[test]
+    fn requirement_tag_is_short() {
+        let requirements = Requirements {
+            accelerator: Accelerator::Cuda,
+            min_vram_gb: Some(6.0),
+            min_ram_gb: None,
+            cpu_fallback: CpuFallback::None,
+        };
+        assert_eq!(requirements.tag(), "CUDA · 6 GB");
     }
 
     /// The registry's manifest kind vocabulary (manifest.rs). Catalog

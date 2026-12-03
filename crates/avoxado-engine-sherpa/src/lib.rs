@@ -383,7 +383,11 @@ pub(crate) fn strip_markers(text: &str) -> String {
 
 /// Locate exactly one file matching `predicate` in `dir` (prefer int8
 /// variants when both quantizations shipped). Missing = named error.
-pub(crate) fn find_file(dir: &Path, predicate: impl Fn(&str) -> bool, label: &str) -> Result<PathBuf> {
+pub(crate) fn find_file(
+    dir: &Path,
+    predicate: impl Fn(&str) -> bool,
+    label: &str,
+) -> Result<PathBuf> {
     let mut matches: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(Error::Io)?
         .filter_map(|entry| entry.ok())
