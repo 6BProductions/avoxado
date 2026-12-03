@@ -12,6 +12,9 @@ license = "AGPL-3.0-or-later"
 # Internal crates.
 avoxado-audio = { path = "crates/avoxado-audio", version = "0.5.4" }
 avoxado-core = { path = "crates/avoxado-core", version = "0.5.4" }
+# The draft engine: hypothesis stabilization + tail-revision diffing.
+# Pure logic, no platform code — the property tests ARE the product.
+avoxado-draft = { path = "crates/avoxado-draft", version = "0.5.4" }
 avoxado-engine-whisper = { path = "crates/avoxado-engine-whisper", version = "0.5.4" }
 avoxado-engine-sherpa = { path = "crates/avoxado-engine-sherpa", version = "0.5.4" }
 avoxado-models = { path = "crates/avoxado-models", version = "0.5.4" }
