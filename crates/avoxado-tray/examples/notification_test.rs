@@ -4,6 +4,12 @@
 // (and a human to click, for the second half).
 //
 //   cargo run -p avoxado-tray --example notification_test
+//
+// The crate itself is `#![cfg(target_os = "linux")]` — an empty lib
+// compiles on any platform, but this example needs a main everywhere, so
+// the real body is split off per platform.
+
+#[cfg(target_os = "linux")]
 fn main() {
     println!("raising the plain (non-clickable) notification…");
     avoxado_tray::notify(
@@ -31,4 +37,11 @@ fn main() {
         Err(_) => println!("no click within the window (deadline + teardown worked)"),
     }
     println!("NOTIFICATION SMOKE DONE");
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    // The macOS/Windows previews have no notifier plumbing (see the crate
+    // docs); there is nothing this example could exercise there.
+    eprintln!("desktop notifications are Linux-only in this crate");
 }
