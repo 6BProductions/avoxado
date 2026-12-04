@@ -497,22 +497,149 @@ impl TrayHandle {
     /// thread, so the caller never waits on D-Bus. `icon` is a freedesktop
     /// icon name.
     pub fn notify(&self, icon: &str, summary: &str, body: &str) {
-        // The thread outlives this call, so it needs its own copies.
-        let (icon, summary, body) = (icon.to_owned(), summary.to_owned(), body.to_owned());
-        let _ = std::thread::Builder::new()
-            .name("avoxado-notification".to_owned())
-            .spawn(move || {
-                if let Err(error) = zbus::block_on(notify(&icon, &summary, &body)) {
-                    debug!(%error, "could not display tray notification");
-                }
-            });
+        notify(icon, summary, body, TRAY_NOTIFY_TIMEOUT_MS);
     }
+}
+
+/// The tray's notification lifetime: short, because these are confirmations
+/// ("now in the tray"), not things to read at leisure.
+const TRAY_NOTIFY_TIMEOUT_MS: u32 = 3_000;
+
+/// One transient desktop notification through `org.freedesktop.Notifications`,
+/// from a short-lived thread so the caller never waits on D-Bus. Free-standing
+/// on purpose: the notification service works even where no tray host does
+/// (several GNOME setups), so front-ends raise session feedback through here
+/// without holding a [`TrayHandle`]. `icon` is a freedesktop icon name,
+/// `timeout_ms` the time before the notification is withdrawn again.
+pub fn notify(icon: &str, summary: &str, body: &str, timeout_ms: u32) {
+    // The thread outlives this call, so it needs its own copies.
+    let (icon, summary, body) = (icon.to_owned(), summary.to_owned(), body.to_owned());
+    let _ = std::thread::Builder::new()
+        .name("avoxado-notification".to_owned())
+        .spawn(move || {
+            if let Err(error) =
+                zbus::block_on(send_notification(&icon, &summary, &body, timeout_ms))
+            {
+                debug!(%error, "could not display tray notification");
+            }
+        });
+}
+
+/// Like [`notify`], but the notification body is clickable: `action_label`
+/// names the default action, and `on_click` runs when the user activates
+/// the notification before its timeout. The same short-lived thread owns
+/// the whole lifecycle — notify, watch for the click, close — so the
+/// caller never waits on D-Bus and the connection never outlives the
+/// notification.
+pub fn notify_clickable<F>(
+    icon: &str,
+    summary: &str,
+    body: &str,
+    timeout_ms: u32,
+    action_label: &str,
+    on_click: F,
+) where
+    F: FnOnce() + Send + 'static,
+{
+    // The thread outlives this call, so it needs its own copies.
+    let (icon, summary, body, action_label) = (
+        icon.to_owned(),
+        summary.to_owned(),
+        body.to_owned(),
+        action_label.to_owned(),
+    );
+    let _ = std::thread::Builder::new()
+        .name("avoxado-notification".to_owned())
+        .spawn(move || {
+            if let Err(error) = zbus::block_on(clickable_notification(
+                &icon,
+                &summary,
+                &body,
+                timeout_ms,
+                &action_label,
+                on_click,
+            )) {
+                debug!(%error, "could not display clickable notification");
+            }
+        });
+}
+
+/// The clickable lifecycle: `Notify` with a default action, a deadline-
+/// bounded watch on `ActionInvoked` (filtered to this notification's id),
+/// then `CloseNotification`. The deadline is enforced with a plain std
+/// `poll_fn` over zbus's signal stream — no async runtime, no extra
+/// dependencies; a dismissal without a click just waits out the timeout.
+async fn clickable_notification(
+    icon: &str,
+    summary: &str,
+    body: &str,
+    timeout_ms: u32,
+    action_label: &str,
+    on_click: impl FnOnce(),
+) -> zbus::Result<()> {
+    use std::task::Poll;
+    use zbus::export::futures_core::Stream;
+
+    let conn = zbus::Connection::session().await?;
+    let proxy = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    )
+    .await?;
+    let timeout = i32::try_from(timeout_ms).unwrap_or(i32::MAX);
+    let id: u32 = proxy
+        .call(
+            "Notify",
+            &(
+                "Avoxado",
+                0u32,
+                icon,
+                summary,
+                body,
+                vec!["default", action_label],
+                std::collections::HashMap::from([("transient", zbus::zvariant::Value::from(true))]),
+                timeout,
+            ),
+        )
+        .await?;
+    // arg0-filtered, so notifications raised by other apps never click us.
+    let id_key = id.to_string();
+    let mut clicks = Box::pin(
+        proxy
+            .receive_signal_with_args("ActionInvoked", &[(0u8, id_key.as_str())])
+            .await?,
+    );
+    let deadline = std::time::Instant::now() + Duration::from_millis(u64::from(timeout_ms));
+    let clicked = std::future::poll_fn(|cx| {
+        if std::time::Instant::now() >= deadline {
+            return Poll::Ready(None);
+        }
+        clicks.as_mut().poll_next(cx)
+    })
+    .await;
+    let mut invoked = false;
+    if let Some(message) = clicked
+        && let Ok((notified, _)) = message.body().deserialize::<(u32, String)>()
+    {
+        invoked = notified == id;
+    }
+    let _ = proxy.call::<_, _, ()>("CloseNotification", &(id,)).await;
+    if invoked {
+        on_click();
+    }
+    Ok(())
 }
 
 /// One transient notification through `org.freedesktop.Notifications`,
 /// closed again after its timeout because some servers keep their own.
-async fn notify(icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
-    const TIMEOUT_MS: i32 = 3_000;
+async fn send_notification(
+    icon: &str,
+    summary: &str,
+    body: &str,
+    timeout_ms: u32,
+) -> zbus::Result<()> {
     let conn = zbus::Connection::session().await?;
     let proxy = zbus::Proxy::new(
         &conn,
@@ -532,12 +659,14 @@ async fn notify(icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
                 body,
                 Vec::<&str>::new(),
                 std::collections::HashMap::from([("transient", zbus::zvariant::Value::from(true))]),
-                TIMEOUT_MS,
+                // The spec's timeout is an i32; absurdly long values just
+                // saturate at the maximum.
+                i32::try_from(timeout_ms).unwrap_or(i32::MAX),
             ),
         )
         .await?;
     // Some desktop notification servers use their own expiry settings.
-    std::thread::sleep(Duration::from_millis(TIMEOUT_MS as u64));
+    std::thread::sleep(Duration::from_millis(u64::from(timeout_ms)));
     let _ = proxy.call::<_, _, ()>("CloseNotification", &(id,)).await;
     Ok(())
 }

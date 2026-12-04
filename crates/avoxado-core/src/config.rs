@@ -190,6 +190,24 @@ pub struct UpdatesCfg {
     pub dismissed: Option<String>,
 }
 
+/// Desktop-notification settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotificationsCfg {
+    /// Raise a desktop notification when a recording finishes while the
+    /// window is hidden (in the tray or minimized): the transcript preview
+    /// tells the user what was recognized, and failures (typing refused,
+    /// no speech, silent mic) surface the same way. Never fires while the
+    /// window is on screen — the live panel is the feedback there.
+    pub ready: bool,
+}
+
+impl Default for NotificationsCfg {
+    fn default() -> Self {
+        Self { ready: true }
+    }
+}
+
 /// The effective configuration, shared by the daemon and every front-end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -205,6 +223,11 @@ pub struct Config {
     pub typer: TyperChoice,
     /// Capture device name, or `default` for the platform default.
     pub mic: String,
+    /// Copy each finished recording's full text to the clipboard,
+    /// alongside typing it into the focused app. The paste-able escape
+    /// hatch for a target window that cannot take the paste.
+    #[serde(default)]
+    pub copy_to_clipboard: bool,
     /// Phrasebook (voice commands).
     pub phrasebook: PhrasebookCfg,
     /// Extra watched model directories.
@@ -215,6 +238,8 @@ pub struct Config {
     pub onboarding: OnboardingCfg,
     /// New-version checks.
     pub updates: UpdatesCfg,
+    /// Desktop-notification settings.
+    pub notifications: NotificationsCfg,
     /// Continuous-dictation settings.
     pub continuous: ContinuousCfg,
 }
@@ -227,11 +252,13 @@ impl Default for Config {
             trigger: Trigger::default(),
             typer: TyperChoice::Auto,
             mic: "default".to_owned(),
+            copy_to_clipboard: false,
             phrasebook: PhrasebookCfg::default(),
             watch: WatchCfg::default(),
             autostart: AutostartCfg::default(),
             onboarding: OnboardingCfg::default(),
             updates: UpdatesCfg::default(),
+            notifications: NotificationsCfg::default(),
             continuous: ContinuousCfg::default(),
         }
     }

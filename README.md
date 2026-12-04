@@ -65,6 +65,18 @@ In **Settings → General → Recording hotkey**, choose a mode and select
 - **System tray** left-click starts or stops recording. The right-click
   menu also offers **Start recording** and **Stop recording**.
 
+While the window is hidden (in the tray or minimized), a finished
+recording raises a desktop notification with the recognized text, so a
+dictation that went somewhere you cannot see is never silent — failures
+(no speech, refused typing, silent mic) surface the same way. One
+notification per recording; clicking it brings Avoxado back. The
+headless daemon raises the same failure notifications. Toggle in
+**Settings → General → Notifications**.
+
+Alongside typing, each finished recording can be copied to the
+clipboard in full (**Settings → General → Output**) — the paste-able
+escape hatch for a focused window that cannot take the paste itself.
+
 ### Live dictation (experimental)
 
 **Settings → General → Dictate live** replaces record-then-type with a

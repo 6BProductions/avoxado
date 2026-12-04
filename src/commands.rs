@@ -199,6 +199,12 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
     }
     crate::session::configure_revision(&session, &config.continuous);
     crate::session::configure_refiner(&session, paths, &config.watch.paths, &config.continuous);
+    // Clipboard-on-finish applies to the daemon like any front-end: the
+    // controller does the copying, so `avoxado toggle` sessions leave the
+    // text paste-able even without a GUI anywhere.
+    session.send(crate::session::Command::SetClipboardCopy(
+        config.copy_to_clipboard,
+    ));
     // After `SetContinuous`, so the controller slots the model into the
     // draft pipeline rather than the legacy engine.
     if via_controller {
@@ -258,11 +264,46 @@ fn daemon(config: &Config, paths: &Paths) -> Result<()> {
     // out to subscribed switchboard clients as they arrive.
     while let Ok(event) = session.events.recv() {
         print_event(&event);
+        // The daemon is invisible by construction: a failure the user's
+        // terminal window does not show would otherwise vanish entirely.
+        // The same notification switch as the GUI's hidden window governs
+        // it, and there is deliberately no click action — starting a GUI
+        // next to a running daemon would fight it for the trigger keys.
+        #[cfg(all(feature = "tray", target_os = "linux"))]
+        if config.notifications.ready {
+            notify_failure(&event);
+        }
         if let Ok(mut subs) = subscribers.lock() {
             subs.retain(|tx| tx.send(event.clone()).is_ok());
         }
     }
     Ok(())
+}
+
+/// Desktop notifications for the dictation failures a headless daemon
+/// cannot show — the same path the GUI's hidden window uses, click-less.
+#[cfg(all(feature = "tray", target_os = "linux"))]
+fn notify_failure(event: &avoxado_core::CoreEvent) {
+    const NOTIFY_TIMEOUT_MS: u32 = 6_000;
+    match event {
+        avoxado_core::CoreEvent::Error { message } => {
+            avoxado_tray::notify(
+                "dialog-warning",
+                "Dictation problem",
+                message,
+                NOTIFY_TIMEOUT_MS,
+            );
+        }
+        avoxado_core::CoreEvent::MicSilent { device } => {
+            avoxado_tray::notify(
+                "dialog-warning",
+                "Dictation problem",
+                &format!("No audio signal from `{device}`."),
+                NOTIFY_TIMEOUT_MS,
+            );
+        }
+        _ => {}
+    }
 }
 
 /// Human-readable event lines for the daemon's stdout.

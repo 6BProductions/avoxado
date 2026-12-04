@@ -192,6 +192,11 @@ pub struct App {
     tray: Option<avoxado_tray::TrayHandle>,
     #[cfg(all(feature = "tray", target_os = "linux"))]
     tray_rx: crossbeam_channel::Receiver<avoxado_tray::TrayAction>,
+    /// The tray action channel's sender, shared with the desktop
+    /// notifications: a notification click arrives as `OpenSheet`, the
+    /// same path the tray menu's restore action takes.
+    #[cfg(all(feature = "tray", target_os = "linux"))]
+    tray_tx: crossbeam_channel::Sender<avoxado_tray::TrayAction>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     tray: Option<crate::tray::TrayHandle>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
@@ -234,6 +239,11 @@ pub struct App {
     run_started: Option<Instant>,
     /// Duration accumulated across pauses in the current run.
     run_accumulated: std::time::Duration,
+    /// Finals of the current run (count and last text). When the window is
+    /// hidden the run-end notification summarizes them — one notification
+    /// per recording, never per sentence.
+    run_finals: u32,
+    run_last_text: String,
     last_frame: Option<Instant>,
 
     // --- settings state ---
@@ -307,6 +317,12 @@ pub struct App {
     /// the one part of live dictation that rewrites text already in the
     /// target window.
     revision_enabled: bool,
+    /// Notify about finished recordings while the window is hidden
+    /// (persisted via config, `notifications.ready`).
+    notify_ready: bool,
+    /// Copy finished runs to the clipboard (persisted via config,
+    /// `copy_to_clipboard`).
+    copy_to_clipboard: bool,
     /// Open hardware-requirement modal (hard-gated download).
     hw_modal: Option<crate::catalog::Requirements>,
     /// Press-to-talk press timestamp on the hero button (click vs hold).
@@ -406,11 +422,13 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         tracing::warn!(%error, "could not install the launcher entry");
     }
     #[cfg(all(feature = "tray", target_os = "linux"))]
-    let (tray, tray_rx) = {
+    let (tray, tray_rx, tray_tx) = {
         let (tx, rx) = crossbeam_channel::bounded(16);
+        // A spare sender stays with the front-end: desktop-notification
+        // clicks arrive on it as `OpenSheet` (see `desktop_notify`).
         let handle =
-            avoxado_tray::spawn_tray(tx, !transcripts.is_empty(), brand::tray_icons()).ok();
-        (handle, rx)
+            avoxado_tray::spawn_tray(tx.clone(), !transcripts.is_empty(), brand::tray_icons()).ok();
+        (handle, rx, tx)
     };
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     let (tray, tray_rx) = {
@@ -456,6 +474,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         hw_modal: None,
         continuous_enabled: config.continuous.enabled,
         revision_enabled: config.continuous.revision_enabled,
+        notify_ready: config.notifications.ready,
+        copy_to_clipboard: config.copy_to_clipboard,
         arm_delete: None,
         pending_delete: None,
         session_error: None,
@@ -493,6 +513,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         tray,
         #[cfg(all(feature = "tray", target_os = "linux"))]
         tray_rx,
+        #[cfg(all(feature = "tray", target_os = "linux"))]
+        tray_tx,
         #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
         tray,
         #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
@@ -511,6 +533,8 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
         trigger_note,
         run_started: None,
         run_accumulated: std::time::Duration::ZERO,
+        run_finals: 0,
+        run_last_text: String::new(),
         last_frame: None,
         mic_devices: Vec::new(),
         settings_probe: None,
@@ -564,6 +588,9 @@ pub fn run(config: &Config, paths: &Paths) -> Result<()> {
     // Continuous mode from the saved settings (the toggle re-sends it).
     app.session.send(crate::session::Command::SetContinuous(
         config.continuous.enabled,
+    ));
+    app.session.send(crate::session::Command::SetClipboardCopy(
+        config.copy_to_clipboard,
     ));
     crate::session::configure_revision(&app.session, &config.continuous);
     crate::session::configure_refiner(&app.session, paths, &config.watch.paths, &config.continuous);
@@ -767,6 +794,22 @@ impl Typer for UnreachableTyper {
             "typing is unavailable. Check the note on the Live screen".to_owned(),
         ))
     }
+}
+
+/// Lifetime for the session-feedback notifications: long enough to read a
+/// sentence preview. The tray's own confirmations keep their shorter one.
+const NOTIFICATION_TIMEOUT_MS: u32 = 6_000;
+
+/// Clip a transcript to a notification-sized preview, always on a char
+/// boundary.
+fn notification_preview(text: &str) -> String {
+    const MAX_CHARS: usize = 120;
+    let count = text.chars().count();
+    let mut preview: String = text.chars().take(MAX_CHARS).collect();
+    if count > MAX_CHARS {
+        preview.push('…');
+    }
+    preview
 }
 
 impl eframe::App for App {
@@ -1063,6 +1106,35 @@ impl App {
         self.update_continuous(|continuous| continuous.revision_enabled = enabled);
     }
 
+    /// Toggle the hidden-window completion notifications (persisted; the
+    /// event loop reads the flag live, so this applies immediately).
+    fn set_notify_ready(&mut self, enabled: bool) {
+        self.notify_ready = enabled;
+        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
+        if config.notifications.ready == enabled {
+            return;
+        }
+        config.notifications.ready = enabled;
+        if let Err(error) = config.save(&self.config_paths) {
+            debug!(error = %error, "could not persist the notification setting");
+        }
+    }
+
+    /// Toggle clipboard-on-finish: persist the choice and apply it to the
+    /// live controller, so the very next recording lands on the clipboard.
+    fn set_copy_to_clipboard(&mut self, enabled: bool) {
+        self.copy_to_clipboard = enabled;
+        let mut config = Config::load(None, &self.config_paths).unwrap_or_default();
+        if config.copy_to_clipboard == enabled {
+            return;
+        }
+        config.copy_to_clipboard = enabled;
+        if let Err(error) = config.save(&self.config_paths) {
+            debug!(error = %error, "could not persist the clipboard setting");
+        }
+        self.session.send(Command::SetClipboardCopy(enabled));
+    }
+
     /// Persist one change to the `[continuous]` settings and apply the
     /// result to the live controller: the mode itself, and the revision
     /// tier behind it. The human-input watcher follows the toggles here
@@ -1288,7 +1360,17 @@ impl App {
             }
             had_activity = true;
             match event {
-                CoreEvent::State(state) => self.on_state(state),
+                CoreEvent::State(state) => {
+                    // A run that ends while the window is hidden leaves no
+                    // visible trace of whether it produced anything: the
+                    // completion notification is that trace (see
+                    // `notify_run_complete`).
+                    let was_active = self.state != SessionState::Idle;
+                    self.on_state(state);
+                    if state == SessionState::Idle && was_active {
+                        self.notify_run_complete(ctx);
+                    }
+                }
                 CoreEvent::Partial { text } => {
                     self.partial_text = Some(text);
                     self.draft_stable = None;
@@ -1307,6 +1389,11 @@ impl App {
                     // draft goes with it rather than lingering there.
                     self.draft_stable = None;
                     self.draft_tentative = None;
+                    // Remember the run's last utterance for the hidden-window
+                    // completion notification (`notify_run_complete` consumes
+                    // both when the run ends).
+                    self.run_finals = self.run_finals.saturating_add(1);
+                    self.run_last_text = text.clone();
                     // The controller has already run the text processors: what
                     // was typed is what is kept.
                     let entry = transcripts::TranscriptEntry {
@@ -1365,9 +1452,24 @@ impl App {
                     }
                     self.finish_pending_delete();
                 }
-                CoreEvent::Error { message } => self.session_error = Some(message),
-                CoreEvent::MicSilent { .. } => {
-                    self.session_error = Some("No audio signal in the last recording.".to_owned());
+                CoreEvent::Error { message } => {
+                    // A failure the hidden window cannot show must not
+                    // vanish: the same notification path carries it out.
+                    if self.notify_ready && self.sheet_hidden(ctx) {
+                        self.desktop_notify("dialog-warning", "Dictation problem", &message);
+                    }
+                    self.session_error = Some(message);
+                }
+                CoreEvent::MicSilent { device } => {
+                    let message = "No audio signal in the last recording.".to_owned();
+                    if self.notify_ready && self.sheet_hidden(ctx) {
+                        self.desktop_notify(
+                            "dialog-warning",
+                            "Dictation problem",
+                            &format!("{message} Check `{device}` in Settings → Audio."),
+                        );
+                    }
+                    self.session_error = Some(message);
                 }
                 CoreEvent::ModelsChanged => {}
             }
@@ -1403,6 +1505,63 @@ impl App {
         self.poll_settings_probe();
         had_activity |= self.poll_updates();
         had_activity
+    }
+
+    /// Whether the chassis window is invisible to the user right now:
+    /// hidden in the tray, or OS-minimized (the macOS/Windows minimize
+    /// path). The pill form is deliberately not "hidden" — it is the
+    /// on-screen feedback.
+    fn sheet_hidden(&self, ctx: &egui::Context) -> bool {
+        self.sheet_minimized || ctx.input(|i| i.viewport().minimized == Some(true))
+    }
+
+    /// A desktop notification for session feedback the hidden window
+    /// cannot show. Clicking it restores the chassis: the click arrives
+    /// as `OpenSheet` on the tray action channel — the same path the
+    /// tray menu's restore item takes. Fire-and-forget; Linux (the
+    /// supported platform) goes through the freedesktop Notifications
+    /// service, which works with or without a tray host. The macOS and
+    /// Windows previews have no notifier plumbing yet, so they log.
+    #[cfg(all(feature = "tray", target_os = "linux"))]
+    fn desktop_notify(&self, icon: &str, summary: &str, body: &str) {
+        let actions = self.tray_tx.clone();
+        avoxado_tray::notify_clickable(
+            icon,
+            summary,
+            body,
+            NOTIFICATION_TIMEOUT_MS,
+            "Open Avoxado",
+            move || {
+                let _ = actions.send(avoxado_tray::TrayAction::OpenSheet);
+            },
+        );
+    }
+
+    #[cfg(not(all(feature = "tray", target_os = "linux")))]
+    fn desktop_notify(&self, icon: &str, summary: &str, body: &str) {
+        debug!(icon, summary, body, "no desktop notifier on this platform");
+    }
+
+    /// The completion notification: when a run that produced text ends
+    /// while the window is hidden, tell the user the transcript is ready.
+    /// One notification per run — live dictation closes many segments per
+    /// recording, and a desktop popup per sentence would be spam.
+    fn notify_run_complete(&mut self, ctx: &egui::Context) {
+        // Consumed whether or not a notification goes out: the counters
+        // describe one run, and the run is over.
+        let finals = std::mem::take(&mut self.run_finals);
+        let last = std::mem::take(&mut self.run_last_text);
+        if finals == 0 || !self.notify_ready || !self.sheet_hidden(ctx) {
+            return;
+        }
+        let mut body = notification_preview(&last);
+        if finals > 1 {
+            body.push_str(&format!("\n({finals} sentences in this recording)"));
+        }
+        if self.copy_to_clipboard {
+            body.push_str("\nOn the clipboard, ready to paste.");
+        }
+        self.desktop_notify("edit-copy", "Transcription ready", &body);
     }
 
     /// State transitions with timer bookkeeping + sheet focus pull.
@@ -2274,5 +2433,32 @@ mod mode_transition_tests {
         let halfway_back = reverse.size_at(end / 2);
         assert!(halfway_back.x > intermediate.x && halfway_back.y > intermediate.y);
         assert_eq!(reverse.size_at(end), target_size(false));
+    }
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::notification_preview;
+
+    #[test]
+    fn short_transcripts_pass_through_whole() {
+        assert_eq!(notification_preview("hello world"), "hello world");
+    }
+
+    #[test]
+    fn long_transcripts_truncate_with_an_ellipsis() {
+        let long = "a".repeat(200);
+        let preview = notification_preview(&long);
+        assert_eq!(preview.chars().count(), 121); // 120 + the ellipsis
+        assert!(preview.ends_with('…'));
+    }
+
+    #[test]
+    fn truncation_never_splits_a_multibyte_character() {
+        // 200 × 4-byte emoji: naive byte slicing would panic mid-char.
+        let long = "🙂".repeat(200);
+        let preview = notification_preview(&long);
+        assert!(preview.starts_with("🙂"));
+        assert!(preview.ends_with('…'));
     }
 }

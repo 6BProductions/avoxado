@@ -81,6 +81,11 @@ pub enum Command {
     /// `continuous`). Applies to a streaming-zipformer model immediately
     /// when idle, otherwise from the next recording.
     SetContinuous(bool),
+    /// Copy each finished run's full text to the clipboard (config
+    /// `copy_to_clipboard`). Alongside typing, so the text is paste-able
+    /// anywhere — the escape hatch for a focused window that cannot take
+    /// the paste. Read when a run ends.
+    SetClipboardCopy(bool),
     /// Install or replace the voice-activity segmenter (Silero VAD).
     /// `None` detaches it: endpoints then come from the engines alone.
     SetSegmenter(Option<Box<dyn avoxado_core::Segmenter>>),
@@ -202,6 +207,13 @@ struct Controller {
     raw_peak: f32,
     /// Audio accumulated during the current session (16 kHz mono).
     buffer: Vec<f32>,
+    /// Whether a finished run's full text lands on the clipboard (config
+    /// `copy_to_clipboard`, via [`Command::SetClipboardCopy`]).
+    clipboard_copy: bool,
+    /// The run's finals so far, single-space joined. Consumed by the
+    /// clipboard copy at the end of the run, reset at every start.
+    #[cfg(feature = "mic")]
+    session_text: String,
     /// True once a streaming engine emitted (and typed) an endpoint-
     /// closed final during this session: a clean stop then needs no
     /// "nothing recognized" error even if the tail flush is empty.
@@ -286,6 +298,9 @@ impl Controller {
             text: Vec::new(),
             raw_peak: 0.0,
             buffer: Vec::new(),
+            clipboard_copy: false,
+            #[cfg(feature = "mic")]
+            session_text: String::new(),
             streamed_any: false,
             typed_tail_char: None,
             #[cfg(feature = "continuous")]
@@ -335,6 +350,9 @@ impl Controller {
             text: Vec::new(),
             raw_peak: 0.0,
             buffer: Vec::new(),
+            clipboard_copy: false,
+            #[cfg(feature = "mic")]
+            session_text: String::new(),
             streamed_any: false,
             typed_tail_char: None,
             #[cfg(feature = "continuous")]
@@ -415,6 +433,9 @@ impl Controller {
             return;
         };
         self.buffer.clear();
+        // A new run starts with an empty clipboard text (see
+        // `remember_final`).
+        self.session_text.clear();
         // A new utterance begins: every processor starts from rest, and the
         // guard measures this session alone.
         self.raw_peak = 0.0;
@@ -599,6 +620,7 @@ impl Controller {
                         text: text.clone(),
                         latency_ms: latency,
                     });
+                    self.remember_final(&text);
                     // What goes into the target: the final, with a word
                     // gap in front when earlier sentences of this session
                     // ended without one.
@@ -652,6 +674,18 @@ impl Controller {
                 }
                 None => {}
             }
+            // Clipboard-on-finish (config `copy_to_clipboard`): the text
+            // is in the target already; the copy makes it paste-able
+            // anywhere — the escape hatch for a focused window that could
+            // not take the paste.
+            if self.clipboard_copy && !self.session_text.is_empty() {
+                if let Err(e) = avoxado_typer::set_clipboard_text(&self.session_text) {
+                    let _ = events.send(CoreEvent::Error {
+                        message: format!("could not copy to clipboard: {e}"),
+                    });
+                }
+            }
+            self.session_text.clear();
             self.release_probe();
         }
         self.state = SessionState::Idle;
@@ -696,6 +730,17 @@ impl Controller {
     /// Swap the active engine (already-built instance).
     fn swap_engine(&mut self, engine: Box<dyn Transcriber>) {
         self.engine = Some(engine);
+    }
+
+    /// Accumulate one final utterance for the clipboard-on-finish mode:
+    /// the run's full text lands on the clipboard when the session ends,
+    /// one space between the utterances.
+    #[cfg(feature = "mic")]
+    fn remember_final(&mut self, text: &str) {
+        if !self.session_text.is_empty() {
+            self.session_text.push(' ');
+        }
+        self.session_text.push_str(text);
     }
 
     /// Is the revision tier active right now? Config permission AND a
@@ -1035,6 +1080,7 @@ fn run_loop(
                         });
                     }
                 }
+                Ok(Command::SetClipboardCopy(enabled)) => controller.clipboard_copy = enabled,
                 Ok(Command::UnloadModel) => {
                     // A live session would keep streaming into a dead
                     // engine, and held files would break deletion on
@@ -1423,6 +1469,7 @@ fn revise_streamed_finals(
             text: text.clone(),
             latency_ms: 0,
         });
+        controller.remember_final(&text);
         // The gap matches the one the segment's drafts were typed with.
         let step = controller
             .planner
@@ -1455,6 +1502,7 @@ fn type_streamed_finals(
             text: text.clone(),
             latency_ms: 0,
         });
+        controller.remember_final(&text);
         // Several sentences, one session: keep a word gap between them
         // (see `Controller::with_word_gap`).
         let typed = controller.with_word_gap(&text);

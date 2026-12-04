@@ -42,6 +42,12 @@ const LIVE_DICTATION_UNAVAILABLE_BLURB: &str = "Live dictation needs the ONNX sp
 const LIVE_DICTATION_UNAVAILABLE_ON_BLURB: &str = "Live dictation is switched on in the config \
      file, but this build has no voice-activity model: text is typed when you stop, not \
      sentence by sentence.";
+const NOTIFICATIONS_BLURB: &str = "While the window is hidden in the tray or minimized, a \
+     finished recording pops a desktop notification with the recognized text — and \
+     problems (typing refused, no speech, silent mic) surface the same way.";
+const CLIPBOARD_BLURB: &str = "Alongside typing, each finished recording is put on the \
+     clipboard in full, ready to paste anywhere — the escape hatch for a focused window \
+     that cannot take the paste.";
 
 /// The About box's public pages, opened in the system browser. The
 /// repository's address has one home, shared with the update check.
@@ -358,6 +364,50 @@ fn draw_general(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                     .color(theme.muted),
             ));
         }
+        ui.add_space(8.0);
+    });
+
+    // --- Output ---
+    widgets::section(ui, theme, "Output", |ui| {
+        let mut copy = app.copy_to_clipboard;
+        if widgets::toggle_switch(
+            ui,
+            theme,
+            &mut copy,
+            "Copy the finished text to the clipboard",
+        )
+        .changed()
+        {
+            app.set_copy_to_clipboard(copy);
+        }
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(
+            egui::RichText::new(CLIPBOARD_BLURB)
+                .small()
+                .color(theme.muted),
+        ));
+        ui.add_space(8.0);
+    });
+
+    // --- Notifications ---
+    widgets::section(ui, theme, "Notifications", |ui| {
+        let mut notify = app.notify_ready;
+        if widgets::toggle_switch(
+            ui,
+            theme,
+            &mut notify,
+            "Notify when a recording finishes while Avoxado is hidden",
+        )
+        .changed()
+        {
+            app.set_notify_ready(notify);
+        }
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(
+            egui::RichText::new(NOTIFICATIONS_BLURB)
+                .small()
+                .color(theme.muted),
+        ));
         ui.add_space(8.0);
     });
 
