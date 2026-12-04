@@ -798,6 +798,8 @@ impl Typer for UnreachableTyper {
 
 /// Lifetime for the session-feedback notifications: long enough to read a
 /// sentence preview. The tray's own confirmations keep their shorter one.
+/// (Linux-only: elsewhere the notification path is a debug log.)
+#[cfg(all(feature = "tray", target_os = "linux"))]
 const NOTIFICATION_TIMEOUT_MS: u32 = 6_000;
 
 /// Clip a transcript to a notification-sized preview, always on a char
